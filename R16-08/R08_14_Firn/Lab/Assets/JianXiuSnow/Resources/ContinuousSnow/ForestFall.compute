@@ -1,0 +1,241 @@
+#pragma kernel Reset
+#pragma kernel Launch
+#pragma kernel Fall
+#pragma kernel Land
+#pragma kernel Creep
+#pragma kernel Shape
+#pragma kernel Coat
+#pragma kernel ClearFlightList
+#pragma kernel ClearDraw
+#pragma kernel Cull
+// Branch, packet and bed stocks are all in cubic metres of loose snow.
+// Position is in metres. Only the atomic handoff uses a fixed-point unit.
+StructuredBuffer<float4> Ejected;
+StructuredBuffer<float2> Ground; // rest height, control area
+StructuredBuffer<float> Axis;
+RWStructuredBuffer<float4> Packets;
+RWStructuredBuffer<uint> Hits;
+RWStructuredBuffer<float> Stock,Stage;
+RWStructuredBuffer<float> Escape;
+RWStructuredBuffer<float2> Carry;
+RWByteAddressBuffer Terrain;
+struct GrovePoint14 {float4 x,v;uint4 a,b,c;};
+StructuredBuffer<GrovePoint14> GrovePoints14;
+uint GroveCount14;
+RWStructuredBuffer<uint> DrawList;
+RWBuffer<uint> Args;
+RWStructuredBuffer<uint> Airborne;
+RWBuffer<uint> FlightGroups;
+[numthreads(1,1,1)]
+void ClearFlightList(uint i:SV_DispatchThreadID){
+    FlightGroups[0]=1;FlightGroups[1]=1;FlightGroups[2]=1;FlightGroups[3]=0;
+}
+uint N,Boughs,Slots,Slot,ShowSnow;
+float Dt,Blend,ValleyDepth;
+float4 CohortWind[32];
+float3 Eye;
+float4 Planes[6];
+static const float quantum=1.e9;
+uint total(){return Slots*Boughs;}
+[numthreads(256,1,1)]
+void Reset(uint i:SV_DispatchThreadID){
+    if(i<total())Packets[i]=0;
+    if(i<max(N*N,Boughs))Carry[i]=0;
+    if(i<Boughs)Escape[i]=0;
+    if(i<N*N){Stock[i]=0;Hits[i]=0;}
+}
+[numthreads(128,1,1)]
+void Launch(uint i:SV_DispatchThreadID){
+    if(i>=Boughs)return;
+    uint k=3u*(i>>1);
+    float4 a=Ejected[k],b=Ejected[k+1],c=Ejected[k+2];
+    float volume=a.w+b.w+c.w;
+    if(volume<=0)return;
+    float3 start=(a.w*a.xyz+b.w*b.xyz+c.w*c.xyz)/volume;
+    // Large cohesive fragments keep most of the load. Split in integer
+    // deposition units so a sub-quantum remainder cannot disappear.
+    uint totalQ=(uint)round(volume*quantum);
+    uint light=(uint)floor(totalQ*(.18+.16*frac(float(k%997u)*.218)));
+    uint amount=(i&1u)?light:totalQ-light;
+    if(!amount)return;
+    volume=amount/quantum;
+    // The slot has already been drained on its final integration step.
+    Packets[Slot*Boughs+i]=float4(start,volume);
+}
+#include "GroveMotion14.hlsl"
+float3 velocity(uint i,float age){return groveVelocity14(i,age,CohortWind[i/Boughs].xy);}
+float2 grid(float2 p){
+    // Invert the monotonic cubic terrain warp by Newton iteration.
+    float2 t=sign(p)*min(abs(p)/43.,1.);
+    [unroll]for(int k=0;k<6;k++)t-=(t*(43+116*t*t)-p)/(43+348*t*t);
+    return clamp((t+1)*(.5*(N-1)),0,N-1.001);
+}
+float y(uint i){return Ground[i].x+Stock[i]/Ground[i].y;}
+void scatter(uint k,uint q){if(q)InterlockedAdd(Hits[k],q);}
+[numthreads(128,1,1)]
+void Fall(uint i:SV_DispatchThreadID){
+    if(i>=total()){
+        uint k=i-total();
+        if(k>=GroveCount14)return;
+        if(GrovePoints14[k].x.w*.0004>=.00000065){
+            uint index;InterlockedAdd(FlightGroups[3],1,index);
+            Airborne[index+1]=i;
+            if(index && (index&127)==0)InterlockedAdd(FlightGroups[0],1);
+        }
+        return;
+    }
+    float4 p=Packets[i];
+    if(p.w<=0)return;
+    uint age=(Slot+Slots-i/Boughs)%Slots;
+    float3 v=velocity(i,(age+.5)*Dt);
+    // Two swept probes per tick, fine enough to catch rising terrain.
+    [unroll]for(int k=0;k<2;k++){
+        p.xyz+=.5*Dt*v;
+        float2 uv=grid(p.xz);
+        uint2 ij=(uint2)uv;
+        // ValleySetting uses the SW-NE diagonal (k-N-1 to k). The
+        // piecewise linear grid has a slightly different inverse than
+        // the cubic used to locate the cell.
+        float2 lo=float2(Axis[ij.x],Axis[ij.y]);
+        float2 hi=float2(Axis[ij.x+1],Axis[ij.y+1]);
+        float2 f=saturate((p.xz-lo)/(hi-lo));
+        uint a=ij.x+ij.y*N,b=a+(f.x>f.y?1:N),c=a+N+1;
+        float3 w=float3(1-max(f.x,f.y),abs(f.x-f.y),min(f.x,f.y));
+        float floorY=dot(w,float3(y(a),y(b),y(c)));
+        bool blocked=all(abs(p.xz)<float2(15.85,14.4))||any(abs(p.xz)>158);
+        if(blocked||p.y<=floorY||age+1==Slots&&k==1){
+            if(blocked||p.y>floorY){
+                // Record exports instead of teleporting through the gallery or
+                // overwriting a live packet. Each ring slot owns its own exit.
+                Packets[i]=float4(0,0,0,-p.w);return;
+            }
+            uint q=(uint)round(p.w*quantum);
+            uint qa=min(q,(uint)round(q*saturate(w.x)));
+            uint qb=min(q-qa,(uint)round(q*saturate(w.y)));
+            scatter(a,qa);scatter(b,qb);scatter(c,q-qa-qb);
+            Packets[i]=0;return;
+        }
+    }
+    Packets[i]=p;
+    // At most one entry per packet. Make the visible candidate list once
+    // per physics tick and reuse it across frames and camera cuts.
+    if(p.w>=.00000065){
+        uint row;InterlockedAdd(FlightGroups[3],1,row);
+        Airborne[row+1]=i;
+        if(row && (row&127)==0)InterlockedAdd(FlightGroups[0],1);
+    }
+}
+[numthreads(128,1,1)]
+void Land(uint i:SV_DispatchThreadID){
+    if(i<N*N){
+        precise float delta=Hits[i]/quantum-Carry[i].x;
+        precise float sum=Stock[i]+delta;
+        Carry[i].x=(sum-Stock[i])-delta;
+        Stage[i]=sum;
+        Hits[i]=0;
+    }
+    if(i<Boughs){
+        // Negative records are exits. Drain only the oldest slice before reuse.
+        uint tail=((Slot+1)%Slots)*Boughs+i;
+        float loss=Packets[tail].w;
+        if(loss<0){
+            precise float delta=-loss-Carry[i].y;
+            precise float sum=Escape[i]+delta;
+            Carry[i].y=(sum-Escape[i])-delta;
+            Escape[i]=sum;Packets[tail]=0;
+        }
+    }
+}
+float moveIn(uint i,uint j){
+    float2 a=Ground[i],b=Ground[j];
+    float ha=Stage[i]/a.y,hb=Stage[j]/b.y;
+    float d=(b.x+hb)-(a.x+ha);
+    float distance=abs(Axis[i%N]-Axis[j%N])+abs(Axis[i/N]-Axis[j/N]);
+    float excess=max(0,abs(d)-.55*distance);
+    float flux=min(.19*(d>0?Stage[j]:Stage[i]),.19*excess*min(a.y,b.y));
+    return sign(d)*flux;
+}
+[numthreads(256,1,1)]
+void Creep(uint i:SV_DispatchThreadID){
+    if(i>=N*N)return;
+    precise float m=0;
+    if(i%N!=0)m+=moveIn(i,i-1);
+    if(i%N+1<N)m+=moveIn(i,i+1);
+    if(i>=N)m+=moveIn(i,i-N);
+    if(i+N<N*N)m+=moveIn(i,i+N);
+    precise float change=m-Carry[i].x;
+    precise float totalMass=Stage[i]+change;
+    Carry[i].x=(totalMass-Stage[i])-change;
+    Stock[i]=max(0,totalMass);
+}
+StructuredBuffer<uint2> Border;
+StructuredBuffer<float2> Apron;
+float surface(uint i){
+    uint2 v=Border[i];
+    float skirt=v.y!=0?min(.42,Apron[v.x].x)*(v.y/65535.):0;
+    return Ground[i].x+(ShowSnow?Stock[i]/Ground[i].y+skirt:0);
+}
+[numthreads(256,1,1)]
+void Shape(uint i:SV_DispatchThreadID){
+    if(i>=N*N)return;
+    uint x=i%N,z=i/N;
+    uint l=x?i-1:i,r=x+1<N?i+1:i,d=z?i-N:i,u=z+1<N?i+N:i;
+    float dx=(surface(r)-surface(l))/(Axis[r%N]-Axis[l%N]);
+    float dz=(surface(u)-surface(d))/(Axis[u/N]-Axis[d/N]);
+    Terrain.Store(i*32+4,asuint(surface(i)));
+    Terrain.Store3(i*32+12,asuint(normalize(float3(-dx,1,-dz))));
+}
+Texture2D<float4> BaseTint;
+RWTexture2D<float4> SnowTint;
+float layer(uint i){return Stock[i]/Ground[i].y;}
+[numthreads(8,8,1)]
+void Coat(uint2 q:SV_DispatchThreadID){
+    if(any(q>=N*4))return;
+    float4 color=BaseTint[q];
+    // The terrain texture contains the snow-covered end member. Expose
+    // stone, duff and grass before snowfall. Direct snow and canopy unload
+    // are separate fields; the deposited volume is not counted twice.
+    float2 uv=(q+.5)/(4.*N);
+    float2 t=uv*2.-1.;
+    float2 xz=43*t+116*t*t*t;
+    float border=max(abs(xz.x)-15.15,abs(xz.y)-13.65);
+    float shelter=smoothstep(.08,.72,color.g);
+    float mottling=frac(52.982*frac(dot(floor(xz*4.7),float2(.06711056,.00583715))));
+    float3 earth=lerp(float3(.024,.022,.018),float3(.136,.129,.097),saturate(.67*shelter+.28*mottling));
+    earth=lerp(float3(.056,.061,.059),earth,smoothstep(-1.,4.,border));
+    float cover=ShowSnow?smoothstep(0,.001+.020*(1.-shelter)+mottling*.004,ValleyDepth):0;
+    color.rgb=lerp(earth,color.rgb,cover);
+    if(ShowSnow){
+        float2 st=clamp((q+.5)*.25-.5,0,N-1.001);
+        float2 f=frac(st);
+        uint a=(uint)st.x+N*(uint)st.y;
+        float h=layer(a)*(1-max(f.x,f.y))+layer(a+(f.x>f.y?1:N))*abs(f.x-f.y)+layer(a+N+1)*min(f.x,f.y);
+        // Fresh, aerated powder optically hides the older crust but
+        // retains part of the tree and rock occlusion baked into BaseTint.
+        float3 fresh=float3(.83,.90,.97)*lerp(.63,1,smoothstep(.04,.77,color.g));
+        color.rgb=lerp(color.rgb,fresh,.82*smoothstep(.0008,.026,h));
+    }
+    SnowTint[q]=color;
+}
+[numthreads(1,1,1)]
+void ClearDraw(uint i:SV_DispatchThreadID){Airborne[0]=FlightGroups[3];Args[0]=0;Args[1]=1;Args[2]=0;Args[3]=0;}
+[numthreads(128,1,1)]
+void Cull(uint row:SV_DispatchThreadID){
+    if(row>=Airborne[0])return;
+    uint i=Airborne[row+1];
+    float4 p;float3 v;
+    if(i>=total()){
+        GrovePoint14 clump=GrovePoints14[i-total()];
+        p=clump.x;p.w*=.0004;v=clump.v.xyz;
+    }else{
+        p=Packets[i];
+        uint age=(Slot+Slots-i/Boughs)%Slots;
+        v=velocity(i,(age+.5)*Dt);
+    }
+    p.xyz-=v*((1-Blend)*Dt);
+    float3 delta=p.xyz-Eye;
+    if(dot(delta,delta)>36*36)return;
+    [unroll]for(int k=0;k<6;k++)if(dot(Planes[k],float4(p.xyz,1))<-.16)return;
+    uint base;InterlockedAdd(Args[0],3,base);
+    DrawList[base/3]=i;
+}

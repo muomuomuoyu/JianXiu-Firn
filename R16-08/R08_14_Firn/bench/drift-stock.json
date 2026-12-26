@@ -1,0 +1,382 @@
+{
+  "2": {
+    "level": 2,
+    "nodes": 660904,
+    "pitchMm": 7.5,
+    "phases": {
+      "first": {
+        "beforeM3": 0.08072624496734569,
+        "deltaM3": 6.548361852765085e-15,
+        "relative": 8.111812775899513e-14,
+        "movedM3": 1.1028754306607883e-08,
+        "maxMm": 0.19180821254849434,
+        "changed": 12,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "deep": {
+        "beforeM3": 0.9719709012010989,
+        "deltaM3": -4.5838532969355596e-14,
+        "relative": 4.716039637885382e-14,
+        "movedM3": 1.3772675083600919e-08,
+        "maxMm": 0.09802752174437046,
+        "changed": 14,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "dry": {
+        "beforeM3": 0.0,
+        "deltaM3": 0.0,
+        "relative": 0.0,
+        "movedM3": 0.0,
+        "maxMm": 0.0,
+        "changed": 0,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "steady": {
+        "beforeM3": 0.41305082247852537,
+        "deltaM3": -2.619344741106034e-14,
+        "relative": 6.341458722654437e-14,
+        "movedM3": 4.634616198018194e-09,
+        "maxMm": 0.06980122998356819,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "squall": {
+        "beforeM3": 1.0962463536491247,
+        "deltaM3": -1.309672370553017e-14,
+        "relative": 1.1946880062072285e-14,
+        "movedM3": 7.442206697305666e-09,
+        "maxMm": 0.10717916302382946,
+        "changed": 11,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "easing": {
+        "beforeM3": 1.1006128303944929,
+        "deltaM3": -6.548361852765085e-15,
+        "relative": 5.949741518475624e-15,
+        "movedM3": 1.2706772031378935e-08,
+        "maxMm": 0.09834719821810722,
+        "changed": 11,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "continued": {
+        "beforeM3": 1.9674688711517503,
+        "deltaM3": -1.309672370553017e-14,
+        "relative": 6.656635791072713e-15,
+        "movedM3": 8.02714566816576e-09,
+        "maxMm": 0.11083786375820637,
+        "changed": 9,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "settled": {
+        "beforeM3": 1.6265865959232204,
+        "deltaM3": -2.619344741106034e-14,
+        "relative": 1.610332181312082e-14,
+        "movedM3": 1.4749215915799144e-08,
+        "maxMm": 0.09947037324309349,
+        "changed": 18,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      }
+    }
+  },
+  "1": {
+    "level": 1,
+    "nodes": 677556,
+    "pitchMm": 15.0,
+    "phases": {
+      "first": {
+        "beforeM3": 0.3995918344381495,
+        "deltaM3": 1.3096723705530168e-13,
+        "relative": 3.2775253588314594e-13,
+        "movedM3": 7.64889264246449e-09,
+        "maxMm": 0.02529157791286707,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "deep": {
+        "beforeM3": 5.086307862374515,
+        "deltaM3": 5.238689482212068e-14,
+        "relative": 1.0299591813867151e-14,
+        "movedM3": 2.1809526078868663e-07,
+        "maxMm": 0.4922579973936081,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "dry": {
+        "beforeM3": 0.0,
+        "deltaM3": 0.0,
+        "relative": 0.0,
+        "movedM3": 0.0,
+        "maxMm": 0.0,
+        "changed": 0,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "steady": {
+        "beforeM3": 2.038339584787097,
+        "deltaM3": -2.6193447411060336e-13,
+        "relative": 1.28503845024411e-13,
+        "movedM3": 1.6094990714918826e-07,
+        "maxMm": 0.44770585373044014,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "squall": {
+        "beforeM3": 5.200004903666298,
+        "deltaM3": 5.238689482212068e-14,
+        "relative": 1.0074393350126449e-14,
+        "movedM3": 1.7574066587258133e-07,
+        "maxMm": 0.4406645894050598,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "easing": {
+        "beforeM3": 5.2279076285117085,
+        "deltaM3": -1.5716068446636203e-13,
+        "relative": 3.006187094990867e-14,
+        "movedM3": 1.9812160462606704e-07,
+        "maxMm": 0.4509300924837589,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "continued": {
+        "beforeM3": 11.384994111287794,
+        "deltaM3": 0.0,
+        "relative": 0.0,
+        "movedM3": 1.9132060697302227e-07,
+        "maxMm": 0.4723956808447838,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "settled": {
+        "beforeM3": 11.039962316746664,
+        "deltaM3": 7.858034223318102e-14,
+        "relative": 7.117808918059573e-15,
+        "movedM3": 2.175318004447036e-07,
+        "maxMm": 0.5042906850576401,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      }
+    }
+  },
+  "3": {
+    "level": 3,
+    "nodes": 677529,
+    "pitchMm": 15.0,
+    "phases": {
+      "first": {
+        "beforeM3": 0.4253407607640908,
+        "deltaM3": 5.238689482212068e-14,
+        "relative": 1.2316452984193614e-13,
+        "movedM3": 1.1972199718002233e-07,
+        "maxMm": 0.31146733090281487,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "deep": {
+        "beforeM3": 5.326087994229227,
+        "deltaM3": 2.619344741106034e-14,
+        "relative": 4.9179524332757415e-15,
+        "movedM3": 3.814420779235662e-10,
+        "maxMm": 0.0016952399164438248,
+        "changed": 3,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "dry": {
+        "beforeM3": 0.0,
+        "deltaM3": 0.0,
+        "relative": 0.0,
+        "movedM3": 0.0,
+        "maxMm": 0.0,
+        "changed": 0,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "steady": {
+        "beforeM3": 2.1668808192716185,
+        "deltaM3": -1.0477378964424136e-13,
+        "relative": 4.835235455148859e-14,
+        "movedM3": 1.8709869473241274e-07,
+        "maxMm": 0.4242686554789543,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "squall": {
+        "beforeM3": 5.510991548368523,
+        "deltaM3": -1.0477378964424136e-13,
+        "relative": 1.9011785578814515e-14,
+        "movedM3": 1.8497629207558933e-07,
+        "maxMm": 0.41887490078806877,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "easing": {
+        "beforeM3": 5.540969833510382,
+        "deltaM3": -3.1432136893272407e-13,
+        "relative": 5.672677859240237e-14,
+        "movedM3": 1.715783961117268e-07,
+        "maxMm": 0.3817472606897354,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "continued": {
+        "beforeM3": 11.611525281881885,
+        "deltaM3": -1.0477378964424136e-13,
+        "relative": 9.023258107849601e-15,
+        "movedM3": 9.0159522369504e-08,
+        "maxMm": 0.27483911253511906,
+        "changed": 6,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "settled": {
+        "beforeM3": 11.0135638349404,
+        "deltaM3": 0.0,
+        "relative": 0.0,
+        "movedM3": 0.0,
+        "maxMm": 0.0,
+        "changed": 0,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      }
+    }
+  },
+  "4": {
+    "level": 4,
+    "nodes": 705624,
+    "pitchMm": 15.0,
+    "phases": {
+      "first": {
+        "beforeM3": 0.47039039695806223,
+        "deltaM3": -5.238689482212068e-14,
+        "relative": 1.1136897173262499e-13,
+        "movedM3": 7.124620315153153e-08,
+        "maxMm": 0.31664990819990635,
+        "changed": 3,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "deep": {
+        "beforeM3": 5.251283372002902,
+        "deltaM3": 0.0,
+        "relative": 0.0,
+        "movedM3": 0.0,
+        "maxMm": 0.0,
+        "changed": 0,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "dry": {
+        "beforeM3": 0.0,
+        "deltaM3": 0.0,
+        "relative": 0.0,
+        "movedM3": 0.0,
+        "maxMm": 0.0,
+        "changed": 0,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "steady": {
+        "beforeM3": 2.3645434362986735,
+        "deltaM3": 2.095475792884827e-13,
+        "relative": 8.862073585609279e-14,
+        "movedM3": 2.4973566178232438e-08,
+        "maxMm": 0.1109931617975235,
+        "changed": 3,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "squall": {
+        "beforeM3": 5.418421319006377,
+        "deltaM3": 0.0,
+        "relative": 0.0,
+        "movedM3": 0.0,
+        "maxMm": 0.0,
+        "changed": 0,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "easing": {
+        "beforeM3": 5.4439529953295915,
+        "deltaM3": 0.0,
+        "relative": 0.0,
+        "movedM3": 0.0,
+        "maxMm": 0.0,
+        "changed": 0,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "continued": {
+        "beforeM3": 10.916181208990574,
+        "deltaM3": 0.0,
+        "relative": 0.0,
+        "movedM3": 0.0,
+        "maxMm": 0.0,
+        "changed": 0,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      },
+      "settled": {
+        "beforeM3": 10.404670312625033,
+        "deltaM3": 0.0,
+        "relative": 0.0,
+        "movedM3": 0.0,
+        "maxMm": 0.0,
+        "changed": 0,
+        "newDry": 0,
+        "newWet": 0,
+        "lossAtThinFilm": 0
+      }
+    }
+  }
+}

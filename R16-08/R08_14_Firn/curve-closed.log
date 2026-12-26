@@ -1,0 +1,4 @@
+peak 4023 free 4279
+MPM_CLOSED first sites=7746300 ticks=8 maxRelative=8.3722365E-012 peakMetres=1.8127665E-002 movedNetM3=1.3338966E-003 changed=7179
+MPM_CLOSED deep sites=7746300 ticks=8 maxRelative=2.0910481E-011 peakMetres=3.2148738E-002 movedNetM3=6.8297795E-002 changed=268003
+MPM_CLOSED settled sites=7746300 ticks=8 maxRelative=2.9954554E-011 peakMetres=5.4319747E-002 movedNetM3=9.7838095E-002 changed=388883

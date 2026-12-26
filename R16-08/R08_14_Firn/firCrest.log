@@ -1,0 +1,313 @@
+CONTOUR_EDIT_READY index=True
+SNOW_COMMIT 12159 MiB available, reserve 8576 MiB, mono 522, driver 40, managed heap 680
+SNOW_GRAPH source verified
+SNOW_JOINT_PACK pairs=3695482 bytes=29563856 avoided=14781928
+SNOW_VISTA_ROLES_ONLY bytes=229139920
+SNOW_BED14 count=7746300 stride=16 avoided=189975152 axisWords=4096 distinct=1516 rankWords=726216
+SNOW_BED_TABLE words=5839636 capacity=6000000
+SNOW_SKY_LANE sites=7746300 bytes=8405356 avoided=53565044
+SNOW_SKY_PAGES storm=9034500 sites=7746300
+SNOW_CONE_PACK sites=7746300 bytes=12087016 avoided=26644484
+SNOW_APERTURE measured approach through 1,2
+RELAY_UNUSED_ROOF bytesSaved=35200000
+SNOW_SEAMS 2 8495
+SNOW_ROOF_PAGES level=2 full=916257 draws=23 used=965200 saved=4558236
+SNOW_SEAMS 1 11915
+SNOW_ROOF_PAGES level=1 full=1286668 draws=27 used=1098473 saved=12707120
+SNOW_SEAMS 3 7450
+SNOW_ROOF_PAGES level=3 full=1211811 draws=26 used=1130765 saved=8884830
+SNOW_SEAMS 4 4005
+SNOW_ROOF_PAGES level=4 full=1289032 draws=24 used=1187289 saved=9703928
+SNOW_SHARED_SURVEY slots=7746300 bytes=123940800 avoided=143633076
+SNOW_SURVEY_PAGE bytes=1048576 released=2097152
+SNOW_SURVEY_STREAMED maxNodes=2762175 depthBytes=22097400
+SNOW_SOLID 6 charts 11501563 faces
+SNOW_OWNER_PAGE paired=True rows=1741661 bytes=3510540 saved=3456104
+SNOW_LEAF_PAGE rows=1741661 page=32768 payload=655360 avoided=34177860
+SNOW_LEAF_RANK rows=1741661 bytes=1936576 avoided=29048624
+SNOW_WET_FACES pairs=260386 groups=5 bytes=2083096
+SNOW_TIMBER_FACES pairs=25542 groups=1 bytes=817344
+SNOW_ROOF_CLASSES seats=1666290 edges=4131 bytes=1936576
+SNOW_SPANS entries=10507720 sources=124444 bins=14396 firstSlot=28978
+SNOW_ACTIVE_POOL shared=True avoided=9359608 slots=2339902
+SNOW_MPM sites=570533 links=917424 grid=2097152 substeps=8 layers=4 slots=57770 sharedScratch=67108864 explicitBytes=254940400
+SNOW_CONTACTS 917424 pairs 16 matchings
+SNOW_RISERS 5056 internal transfers
+JX_TRANSPORT 7746300 parent stocks 1741661 refined 6966644 child stocks
+SNOW_FRAGMENTS capacity=57770 drawBytes=27729620
+SNOW_COURT_SURVEY ground=1256456 raised=4808
+SNOW_COURT_REUSE bytes=8283424 probes=2
+SNOW_WELD widths=0,0045722,0,004587545
+SNOW_WALL_SURVEY planes=16 owners=272 triangles=540
+SNOW_COURT sites=1261264 faces=2543766 strips=37 bytes=86822692 quarters=18000 returns=0
+SNOW_COURT_REUSE bytes=281872 probes=0
+SNOW_COURT sites=10780 faces=48188 strips=4 bytes=2883576 quarters=8344 returns=1176
+SNOW_COURT_TOTAL faces=2591954
+SNOW_SYNC_READY nodes=7746300 snow=11501563 court=2591954 driver=1445
+SNOW_FACADE_REUSE nodes=278493 saved=5569860
+SNOW_FACADE_STREAM vertices=278493 stride=40 avoided=4455888
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=184 nz=341 tiles=45 tris=124440 bytesSaved=746640
+CONTOUR_SKIN vertices=62744 stride=32 saved=501952
+RELAY_INDEX16 nx=191 nz=575 tiles=75 tris=218120 bytesSaved=1308720
+CONTOUR_SKIN vertices=109825 stride=32 saved=878600
+RELAY_INDEX16 nx=191 nz=575 tiles=75 tris=218120 bytesSaved=1308720
+CONTOUR_SKIN vertices=109825 stride=32 saved=878600
+RELAY_INDEX16 nx=191 nz=575 tiles=75 tris=218120 bytesSaved=1308720
+CONTOUR_SKIN vertices=109825 stride=32 saved=878600
+RELAY_INDEX16 nx=191 nz=575 tiles=75 tris=218120 bytesSaved=1308720
+CONTOUR_SKIN vertices=109825 stride=32 saved=878600
+RELAY_INDEX16 nx=191 nz=575 tiles=75 tris=218120 bytesSaved=1308720
+CONTOUR_SKIN vertices=109825 stride=32 saved=878600
+RELAY_INDEX16 nx=191 nz=575 tiles=75 tris=218120 bytesSaved=1308720
+CONTOUR_SKIN vertices=109825 stride=32 saved=878600
+RELAY_INDEX16 nx=191 nz=575 tiles=75 tris=218120 bytesSaved=1308720
+CONTOUR_SKIN vertices=109825 stride=32 saved=878600
+RELAY_INDEX16 nx=191 nz=575 tiles=75 tris=218120 bytesSaved=1308720
+CONTOUR_SKIN vertices=109825 stride=32 saved=878600
+RELAY_INDEX16 nx=191 nz=575 tiles=75 tris=218120 bytesSaved=1308720
+CONTOUR_SKIN vertices=109825 stride=32 saved=878600
+RELAY_INDEX16 nx=191 nz=575 tiles=75 tris=218120 bytesSaved=1308720
+CONTOUR_SKIN vertices=109825 stride=32 saved=878600
+SNOW_COMMIT 9008 MiB available, reserve 2304 MiB, mono 620, driver 1578, managed heap 967
+SNOW_STONE_FRAME 104 磨边垂带·第1石-1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第1石1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第2石-1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第2石1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第3石-1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第3石1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第4石-1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第4石1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第5石-1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第5石1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第6石-1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第6石1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第7石-1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第7石1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第8石-1 vertices=36 copies=1
+SNOW_STONE_FRAME 104 磨边垂带·第8石1 vertices=36 copies=1
+SNOW_FILLET 104 1层1面·柱-8.66·方础 placements=18 variable radius, original bounds
+SNOW_TURN Drum4284.bytes placements=18 facets=8192
+SNOW_COMMIT 7874 MiB available, reserve 2304 MiB, mono 613, driver 1923, managed heap 967
+SNOW_FILLET 104 2层1面·柱-7.24·方础 placements=10 variable radius, original bounds
+SNOW_TURN Drum4452.bytes placements=10 facets=8192
+SNOW_FILLET 104 4层1面·柱-6.32·内金柱·方础 placements=10 variable radius, original bounds
+SNOW_TURN Drum3612.bytes placements=10 facets=8192
+SNOW_COPING_END copies=2 moved=216 stepMm=0.7
+SNOW_TIMBER_SHARE templates=246 copies=3008 vertexBytes=477089856 indexBytes=19878744
+SNOW_MAPPED_INDEX templates=885 vertexBytes=39944784 indexBytes=1923138
+RELAY_INPUTS finishedBytes=91044437
+SNOW_GROVE pads=86955 pairs=8437 atlas=372893 shared=True courtyard=330
+SNOW_CROWN_U16 trees=527 pages=48 sprays=12 saved=21257280
+SNOW_COMMIT 5294 MiB available, reserve 3072 MiB, mono 708, driver 2243, managed heap 967
+SNOW_BEARINGS 24 forward and reverse pairs passed
+SNOW_GUST partition and reverse passed
+SNOW_AGE_POOL sliced in next avoided=30985200
+SNOW_ROUTE High Fidelity NVIDIA GeForce RTX 4060 Laptop GPU 2560x1105
+SNOW_CLUMP_DRAW 0 pieces 0 faces
+SNOW_EXCHANGE dry hallIncident=0.000000000 hallWant=0.000000000 hallWall=0.000000000 twigIncident=0.000000000 twigWant=0.000000000 twigLimited=0 twigFull=0 roofSource=0.000000000 roofTarget=0.000000000 edgeTarget=0.000000000
+SNOW_BRIDGE dry linked=True hallHits=0 boughHits=0 boughSeats=0 wall=0 split=0 hallSeats=0 toTree=0.000000000 toHall=0.000000000 upper=0.000000000 elevated=0.000000000
+SNOW_CLIMATE_PHASE dry input=0,00000 particles=0 playing=True emitting=0 valley=True memory=1572 driver=3110
+SNOW_TIMBER_FAMILY tick=5 family=0 count=5988 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=5 family=1 count=1461 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=5 family=2 count=438 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=5 family=3 count=7306 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=5 family=4 count=1802 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=5 family=5 count=6642 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=5 family=6 count=1613 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=5 family=7 count=292 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=5 family=8 count=0 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_STOREY tick=5 level=1 count=7645 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_STOREY tick=5 level=2 count=5460 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_STOREY tick=5 level=3 count=6978 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_STOREY tick=5 level=4 count=5459 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_BALANCE tick=5 faces=0 events=0 debit=0 credit=0 abs=0
+HALL_LIVE dry frame=18 tick=5 builds=7 draws=17 parts=11680 air=0 snow=18514637
+SNOW_NEEDLE_SLOT index=0 bytes=62140320 capacity=3
+SNOW_NEEDLE_SLOT index=1 bytes=62140320 capacity=3
+SNOW_NEEDLE_SLOT index=2 bytes=62140320 capacity=3
+SNOW_APRON_RETURN (-7.47, 0.14, -7.45) size=(0.06, 1.64) level=3,084663E-05 cover=0,001812855 samples=3
+SNOW_APRON_RETURN (7.47, 0.14, -7.45) size=(0.06, 1.64) level=2,973097E-05 cover=0,00174735 samples=3
+SNOW_CLUMP_DRAW 0 pieces 0 faces
+SNOW_EXCHANGE first hallIncident=0.000000000 hallWant=0.000000000 hallWall=0.000000000 twigIncident=0.000000000 twigWant=0.000000000 twigLimited=0 twigFull=0 roofSource=0.000000000 roofTarget=0.000000000 edgeTarget=0.000000000
+SNOW_BRIDGE first linked=True hallHits=0 boughHits=0 boughSeats=0 wall=0 split=0 hallSeats=0 toTree=0.000000000 toHall=0.000000000 upper=0.000000000 elevated=0.000000000
+SNOW_CLIMATE_PHASE first input=0,00675 particles=2469 playing=True emitting=2646,038 valley=True memory=1753 driver=3300
+SNOW_TIMBER_FAMILY tick=15 family=0 count=5988 active=780 moves=5255 debit=0.0007953242547658057 credit=0.00079532425540174145
+SNOW_TIMBER_FAMILY tick=15 family=1 count=1461 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=15 family=2 count=438 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=15 family=3 count=7306 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=15 family=4 count=1802 active=3 moves=5 debit=1.0176226261648935E-07 credit=1.0176221287849785E-07
+SNOW_TIMBER_FAMILY tick=15 family=5 count=6642 active=1534 moves=10439 debit=0.0020085238842552644 credit=0.0020085238830033769
+SNOW_TIMBER_FAMILY tick=15 family=6 count=1613 active=3 moves=8 debit=2.6630958771534097E-07 credit=2.6630958771534097E-07
+SNOW_TIMBER_FAMILY tick=15 family=7 count=292 active=36 moves=117 debit=2.9644299242015393E-06 credit=2.9644299863740287E-06
+SNOW_TIMBER_FAMILY tick=15 family=8 count=0 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_STOREY tick=15 level=1 count=7645 active=636 moves=4011 debit=0.00076353473116314019 credit=0.00076353473037488184
+SNOW_TIMBER_STOREY tick=15 level=2 count=5460 active=1166 moves=8144 debit=0.0013545771382577065 credit=0.0013545771381049398
+SNOW_TIMBER_STOREY tick=15 level=3 count=6978 active=505 moves=3536 debit=0.00068163446080937717 credit=0.00068163446140268036
+SNOW_TIMBER_STOREY tick=15 level=4 count=5459 active=49 moves=133 debit=7.434310565379576E-06 credit=7.4343103095841911E-06
+SNOW_TIMBER_BALANCE tick=15 faces=2356 events=15824 debit=0.0028071806407956035 credit=0.0028071806401920862 abs=4.373754397412471E-10
+HALL_LIVE first frame=117 tick=15 builds=17 draws=116 parts=11680 air=2469 snow=18514637
+SNOW_NEEDLE_SLOT index=1 bytes=62140320 capacity=3
+SNOW_NEEDLE_SLOT index=2 bytes=62140320 capacity=3
+SNOW_CLUMP_DRAW 76 pieces 1520 faces
+SNOW_EXCHANGE steady hallIncident=0.000000000 hallWant=0.000000000 hallWall=0.000000000 twigIncident=0.000000000 twigWant=0.000000000 twigLimited=0 twigFull=0 roofSource=0.000000000 roofTarget=0.000000000 edgeTarget=0.000000000
+SNOW_BRIDGE steady linked=True hallHits=0 boughHits=0 boughSeats=0 wall=0 split=0 hallSeats=0 toTree=0.000000000 toHall=0.000000000 upper=0.000000000 elevated=0.000000000
+SNOW_CLIMATE_PHASE steady input=0,03525 particles=12307 playing=True emitting=2646,038 valley=True memory=1635 driver=3187
+SNOW_TIMBER_FAMILY tick=53 family=0 count=5988 active=1511 moves=51551 debit=0.00617948210080943 credit=0.00617948211769348
+SNOW_TIMBER_FAMILY tick=53 family=1 count=1461 active=4 moves=116 debit=1.8515290776122129E-06 credit=1.8515296460464015E-06
+SNOW_TIMBER_FAMILY tick=53 family=2 count=438 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=53 family=3 count=7306 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=53 family=4 count=1802 active=14 moves=285 debit=5.1658809203658507E-06 credit=5.1658801387688413E-06
+SNOW_TIMBER_FAMILY tick=53 family=5 count=6642 active=3316 moves=92619 debit=0.016774153064658334 credit=0.016774153042099713
+SNOW_TIMBER_FAMILY tick=53 family=6 count=1613 active=21 moves=488 debit=1.1123913455479695E-05 credit=1.1123914791300038E-05
+SNOW_TIMBER_FAMILY tick=53 family=7 count=292 active=130 moves=2163 debit=3.6503381914437805E-05 credit=3.6503381537850155E-05
+SNOW_TIMBER_FAMILY tick=53 family=8 count=0 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_STOREY tick=53 level=1 count=7645 active=2054 moves=49159 debit=0.006584317392607647 credit=0.0065843174027668538
+SNOW_TIMBER_STOREY tick=53 level=2 count=5460 active=1659 moves=61310 debit=0.010402011875784822 credit=0.010402011864997007
+SNOW_TIMBER_STOREY tick=53 level=3 count=6978 active=849 moves=25159 debit=0.0056169111433183455 credit=0.0056169111384697795
+SNOW_TIMBER_STOREY tick=53 level=4 count=5459 active=434 moves=11594 debit=0.00040503945912484518 credit=0.0004050394596735174
+SNOW_TIMBER_BALANCE tick=53 faces=4996 events=147222 debit=0.02300827987083566 credit=0.023008279865907158 abs=5.2844915025504086E-09
+HALL_LIVE steady frame=303 tick=53 builds=55 draws=302 parts=11680 air=12307 snow=18514637
+SNOW_NEEDLE_SLOT index=1 bytes=62140320 capacity=3
+SNOW_NEEDLE_SLOT index=2 bytes=62140320 capacity=3
+SNOW_CLUMP_DRAW 115 pieces 2300 faces
+SNOW_EXCHANGE squall hallIncident=0.518619220 hallWant=0.255345796 hallWall=0.114496204 twigIncident=0.000006577 twigWant=0.000003783 twigLimited=0 twigFull=0 roofSource=0.000003783 roofTarget=0.043369712 edgeTarget=0.000167657
+SNOW_BRIDGE squall linked=True hallHits=18645 boughHits=19 boughSeats=19 wall=1951 split=1737 hallSeats=16485 toTree=0.000003783 toHall=0.255345796 upper=0.043369712 elevated=0.043369712
+SNOW_CLIMATE_PHASE squall input=0,09300 particles=17372 playing=True emitting=2646,038 valley=True memory=1635 driver=3184
+SNOW_TIMBER_FAMILY tick=130 family=0 count=5988 active=1767 moves=156184 debit=0.015344674569652828 credit=0.015344674577764783
+SNOW_TIMBER_FAMILY tick=130 family=1 count=1461 active=13 moves=653 debit=1.1150919942082282E-05 credit=1.1150921000790959E-05
+SNOW_TIMBER_FAMILY tick=130 family=2 count=438 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=130 family=3 count=7306 active=3 moves=72 debit=3.1581029361404944E-05 credit=3.1581030725647E-05
+SNOW_TIMBER_FAMILY tick=130 family=4 count=1802 active=46 moves=2152 debit=3.9854047306886464E-05 credit=3.9854043235920678E-05
+SNOW_TIMBER_FAMILY tick=130 family=5 count=6642 active=4416 moves=355651 debit=0.02832650279926574 credit=0.028326502721070845
+SNOW_TIMBER_FAMILY tick=130 family=6 count=1613 active=49 moves=2666 debit=3.9433169926050837E-05 credit=3.9433172860592336E-05
+SNOW_TIMBER_FAMILY tick=130 family=7 count=292 active=284 moves=18221 debit=0.00012335967648091639 credit=0.00012335967810450654
+SNOW_TIMBER_FAMILY tick=130 family=8 count=0 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_STOREY tick=130 level=1 count=7645 active=2786 moves=206624 debit=0.012138064314926811 credit=0.012138064311566277
+SNOW_TIMBER_STOREY tick=130 level=2 count=5460 active=2077 moves=195972 debit=0.021522075479213587 credit=0.021522075426629206
+SNOW_TIMBER_STOREY tick=130 level=3 count=6978 active=1167 moves=92215 debit=0.0087548340074300457 credit=0.0087548339860893387
+SNOW_TIMBER_STOREY tick=130 level=4 count=5459 active=548 moves=40788 debit=0.0015015824103654651 credit=0.0015015824204782646
+SNOW_TIMBER_BALANCE tick=130 faces=6578 events=535599 debit=0.043916556211935909 credit=0.043916556144763086 abs=1.98827956504534E-08
+HALL_LIVE squall frame=603 tick=130 builds=132 draws=602 parts=11680 air=17372 snow=18514637
+SNOW_NEEDLE_SLOT index=1 bytes=62140320 capacity=3
+SNOW_NEEDLE_SLOT index=2 bytes=62140320 capacity=3
+SNOW_CLUMP_DRAW 154 pieces 3080 faces
+SNOW_EXCHANGE easing hallIncident=0.545053248 hallWant=0.271213263 hallWall=0.115975537 twigIncident=0.000006577 twigWant=0.000003783 twigLimited=0 twigFull=0 roofSource=0.000003783 roofTarget=0.044539744 edgeTarget=0.000167657
+SNOW_BRIDGE easing linked=True hallHits=19847 boughHits=19 boughSeats=19 wall=2007 split=1835 hallSeats=17618 toTree=0.000003783 toHall=0.271213263 upper=0.044539744 elevated=0.044539744
+SNOW_CLIMATE_PHASE easing input=0,09375 particles=16683 playing=True emitting=0 valley=True memory=1753 driver=3307
+SNOW_TIMBER_FAMILY tick=133 family=0 count=5988 active=1775 moves=159092 debit=0.015520458985898877 credit=0.015520458961330086
+SNOW_TIMBER_FAMILY tick=133 family=1 count=1461 active=13 moves=665 debit=1.1578787812993596E-05 credit=1.1578788827293351E-05
+SNOW_TIMBER_FAMILY tick=133 family=2 count=438 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=133 family=3 count=7306 active=3 moves=75 debit=3.3166053071909118E-05 credit=3.3166054436151171E-05
+SNOW_TIMBER_FAMILY tick=133 family=4 count=1802 active=46 moves=2211 debit=4.0759096680886842E-05 credit=4.0759092677422615E-05
+SNOW_TIMBER_FAMILY tick=133 family=5 count=6642 active=4424 moves=362389 debit=0.02852644589600771 credit=0.028526445826774202
+SNOW_TIMBER_FAMILY tick=133 family=6 count=1613 active=49 moves=2715 debit=4.0066667880589435E-05 credit=4.0066670317751019E-05
+SNOW_TIMBER_FAMILY tick=133 family=7 count=292 active=285 moves=18517 debit=0.00012515120767186971 credit=0.0001251512095654661
+SNOW_TIMBER_FAMILY tick=133 family=8 count=0 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_STOREY tick=133 level=1 count=7645 active=2795 moves=211028 debit=0.012242628790408536 credit=0.012242628795902807
+SNOW_TIMBER_STOREY tick=133 level=2 count=5460 active=2084 moves=199419 debit=0.021712880549415559 credit=0.02171288047007458
+SNOW_TIMBER_STOREY tick=133 level=3 count=6978 active=1168 moves=93636 debit=0.0087983871608781072 credit=0.00879838713990333
+SNOW_TIMBER_STOREY tick=133 level=4 count=5459 active=548 moves=41581 debit=0.0015437301943226345 credit=0.0015437301980476548
+SNOW_TIMBER_BALANCE tick=133 faces=6595 events=545664 debit=0.044297626695024836 credit=0.044297626603928372 abs=2.0401856496343314E-08
+HALL_LIVE easing frame=703 tick=133 builds=135 draws=702 parts=11680 air=16683 snow=18514637
+SNOW_CLUMP_DRAW 102 pieces 2040 faces
+SNOW_EXCHANGE deep hallIncident=0.765034143 hallWant=0.394635537 hallWall=0.125140101 twigIncident=0.000028439 twigWant=0.000015922 twigLimited=0 twigFull=0 roofSource=0.000015922 roofTarget=0.075652956 edgeTarget=0.000189741
+SNOW_BRIDGE deep linked=True hallHits=31595 boughHits=75 boughSeats=75 wall=2456 split=2852 hallSeats=28760 toTree=0.000015922 toHall=0.394635537 upper=0.075652956 elevated=0.075652956
+SNOW_CLIMATE_PHASE deep input=0,09375 particles=0 playing=True emitting=0 valley=True memory=1635 driver=3181
+SNOW_TIMBER_FAMILY tick=216 family=0 count=5988 active=1793 moves=200585 debit=0.016221862969294565 credit=0.016221862928186115
+SNOW_TIMBER_FAMILY tick=216 family=1 count=1461 active=13 moves=748 debit=2.4947014786391719E-05 credit=2.4947015800691474E-05
+SNOW_TIMBER_FAMILY tick=216 family=2 count=438 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=216 family=3 count=7306 active=3 moves=75 debit=3.3166053071909118E-05 credit=3.3166054436151171E-05
+SNOW_TIMBER_FAMILY tick=216 family=4 count=1802 active=47 moves=2606 debit=4.5915265122431492E-05 credit=4.5915249522909818E-05
+SNOW_TIMBER_FAMILY tick=216 family=5 count=6642 active=4455 moves=397134 debit=0.029050766145211279 credit=0.029050766031051931
+SNOW_TIMBER_FAMILY tick=216 family=6 count=1613 active=53 moves=3242 debit=4.9348106161639649E-05 credit=4.9348107433511146E-05
+SNOW_TIMBER_FAMILY tick=216 family=7 count=292 active=286 moves=18882 debit=0.00012612799717093282 credit=0.00012612800003086733
+SNOW_TIMBER_FAMILY tick=216 family=8 count=0 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_STOREY tick=216 level=1 count=7645 active=2829 moves=241917 debit=0.012640036306586208 credit=0.012640036264781426
+SNOW_TIMBER_STOREY tick=216 level=2 count=5460 active=2091 moves=233689 debit=0.022058015214472704 credit=0.022058015132474296
+SNOW_TIMBER_STOREY tick=216 level=3 count=6978 active=1168 moves=95513 debit=0.0088281142503268129 credit=0.008828114224690875
+SNOW_TIMBER_STOREY tick=216 level=4 count=5459 active=562 moves=52153 debit=0.0020259677794334241 credit=0.0020259677645155794
+SNOW_TIMBER_BALANCE tick=216 faces=6650 events=623272 debit=0.045552133550819149 credit=0.045552133386462176 abs=2.4327859408758906E-08
+HALL_LIVE deep frame=1021 tick=216 builds=218 draws=1020 parts=11680 air=0 snow=18514637
+SNOW_NEEDLE_SLOT index=1 bytes=62140320 capacity=3
+SNOW_NEEDLE_SLOT index=2 bytes=62140320 capacity=3
+SNOW_CLUMP_DRAW 142 pieces 2840 faces
+SNOW_EXCHANGE continued hallIncident=2.250369239 hallWant=1.278727189 hallWall=0.238015404 twigIncident=0.000057117 twigWant=0.000031659 twigLimited=0 twigFull=0 roofSource=0.000031659 roofTarget=0.189123877 edgeTarget=0.000286147
+SNOW_BRIDGE continued linked=True hallHits=90104 boughHits=124 boughSeats=124 wall=5974 split=8459 hallSeats=83137 toTree=0.000031659 toHall=1.278727189 upper=0.189123878 elevated=0.189123877
+SNOW_CLIMATE_PHASE continued input=0,22275 particles=16823 playing=True emitting=2646,038 valley=True memory=1635 driver=3184
+SNOW_TIMBER_FAMILY tick=389 family=0 count=5988 active=1998 moves=424950 debit=0.031864933145612895 credit=0.031864933088805
+SNOW_TIMBER_FAMILY tick=389 family=1 count=1461 active=23 moves=3306 debit=5.4364751790103583E-05 credit=5.4364757779978845E-05
+SNOW_TIMBER_FAMILY tick=389 family=2 count=438 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=389 family=3 count=7306 active=19 moves=1870 debit=0.00057883009139914066 credit=0.00057883010981640837
+SNOW_TIMBER_FAMILY tick=389 family=4 count=1802 active=84 moves=10868 debit=0.00015563832111613329 credit=0.00015563830274238633
+SNOW_TIMBER_FAMILY tick=389 family=5 count=6642 active=4603 moves=1022770 debit=0.055379122551704366 credit=0.05537912240509453
+SNOW_TIMBER_FAMILY tick=389 family=6 count=1613 active=71 moves=9373 debit=9.007515586312298E-05 credit=9.0075161014557814E-05
+SNOW_TIMBER_FAMILY tick=389 family=7 count=292 active=288 moves=48192 debit=0.00033059021571180125 credit=0.00033059021883818929
+SNOW_TIMBER_FAMILY tick=389 family=8 count=0 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_STOREY tick=389 level=1 count=7645 active=2956 moves=624364 debit=0.02492655744254646 credit=0.024926557393284532
+SNOW_TIMBER_STOREY tick=389 level=2 count=5460 active=2344 moves=548915 debit=0.042839905636181855 credit=0.042839905505759071
+SNOW_TIMBER_STOREY tick=389 level=3 count=6978 active=1208 moves=237495 debit=0.016077476891899242 credit=0.016077476864344395
+SNOW_TIMBER_STOREY tick=389 level=4 count=5459 active=578 moves=110555 debit=0.0046096142625700054 credit=0.004609614280703056
+SNOW_TIMBER_BALANCE tick=389 faces=7086 events=1521329 debit=0.088453554233197562 credit=0.088453554044091054 abs=6.0175730348160633E-08
+HALL_LIVE continued frame=1611 tick=389 builds=391 draws=1610 parts=11680 air=16823 snow=18514637
+SNOW_NEEDLE_SLOT index=1 bytes=62140320 capacity=3
+SNOW_NEEDLE_SLOT index=2 bytes=62140320 capacity=3
+SNOW_CLUMP_DRAW 98 pieces 1960 faces
+SNOW_EXCHANGE settled hallIncident=3.037376589 hallWant=1.748249600 hallWall=0.270225769 twigIncident=0.001492465 twigWant=0.001446096 twigLimited=3005 twigFull=3005 roofSource=0.000048469 roofTarget=0.244846276 edgeTarget=0.000391391
+SNOW_BRIDGE settled linked=True hallHits=123503 boughHits=3186 boughSeats=181 wall=7437 split=11807 hallSeats=114672 toTree=0.000048469 toHall=1.748249600 upper=0.244846277 elevated=0.244846276
+SNOW_CLIMATE_PHASE settled input=0,22350 particles=0 playing=True emitting=0 valley=True memory=1635 driver=3181
+SNOW_TIMBER_FAMILY tick=473 family=0 count=5988 active=2006 moves=483068 debit=0.03301359690895822 credit=0.033013596846245719
+SNOW_TIMBER_FAMILY tick=473 family=1 count=1461 active=23 moves=3444 debit=7.0132052160332137E-05 credit=7.0132054434068891E-05
+SNOW_TIMBER_FAMILY tick=473 family=2 count=438 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_FAMILY tick=473 family=3 count=7306 active=19 moves=1896 debit=0.00058480942061578389 credit=0.00058480944028360682
+SNOW_TIMBER_FAMILY tick=473 family=4 count=1802 active=86 moves=11723 debit=0.00019291489331957345 credit=0.0001929149460107582
+SNOW_TIMBER_FAMILY tick=473 family=5 count=6642 active=4615 moves=1135846 debit=0.060709664467695906 credit=0.060709664359988286
+SNOW_TIMBER_FAMILY tick=473 family=6 count=1613 active=73 moves=10043 debit=0.00011063563085222938 credit=0.00011063563551338973
+SNOW_TIMBER_FAMILY tick=473 family=7 count=292 active=288 moves=61280 debit=0.00038742299848681938 credit=0.00038742299811733716
+SNOW_TIMBER_FAMILY tick=473 family=8 count=0 active=0 moves=0 debit=0 credit=0
+SNOW_TIMBER_STOREY tick=473 level=1 count=7645 active=2973 moves=699401 debit=0.027231905198693479 credit=0.027231905249472416
+SNOW_TIMBER_STOREY tick=473 level=2 count=5460 active=2348 moves=618369 debit=0.044817771455024968 credit=0.044817771385737282
+SNOW_TIMBER_STOREY tick=473 level=3 count=6978 active=1209 moves=261497 debit=0.017581633719798873 credit=0.01758163368201221
+SNOW_TIMBER_STOREY tick=473 level=4 count=5459 active=580 moves=128033 debit=0.005437865998571545 credit=0.0054378659633712578
+SNOW_TIMBER_BALANCE tick=473 faces=7110 events=1707300 debit=0.095069176372088865 credit=0.095069176280593165 abs=6.731524070569183E-08
+HALL_LIVE settled frame=1933 tick=473 builds=475 draws=1932 parts=11680 air=0 snow=18514637
+SNOW_NEEDLE_SLOT index=1 bytes=62140320 capacity=3
+SNOW_NEEDLE_SLOT index=2 bytes=62140320 capacity=3
+SNOW_CONTACT_TICKS 473
+SNOW_FOOT_AUDIT 77325 receivers peak absolute error 2,93763363710519E-09 m3
+SNOW_ROUTE_DONE
+SNOW_MARKERS waited 825
+JX_LIVE_ACCEPTED minCommitMiB=4983 elapsedS=318.03

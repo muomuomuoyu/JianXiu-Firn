@@ -1,0 +1,98 @@
+{
+  "dry": {
+    "distribution": [
+      570533,
+      0,
+      0,
+      0,
+      0
+    ],
+    "extra": 0,
+    "maxStock": 0.0,
+    "overCap": 0
+  },
+  "first": {
+    "distribution": [
+      315559,
+      254944,
+      30,
+      0,
+      0
+    ],
+    "extra": 30,
+    "maxStock": 0.07558632642030716,
+    "overCap": 0
+  },
+  "steady": {
+    "distribution": [
+      192159,
+      372772,
+      5600,
+      2,
+      0
+    ],
+    "extra": 5604,
+    "maxStock": 0.205484539270401,
+    "overCap": 0
+  },
+  "squall": {
+    "distribution": [
+      166852,
+      372344,
+      31335,
+      1,
+      1
+    ],
+    "extra": 31340,
+    "maxStock": 0.3485700488090515,
+    "overCap": 0
+  },
+  "easing": {
+    "distribution": [
+      167550,
+      369971,
+      33008,
+      2,
+      2
+    ],
+    "extra": 33018,
+    "maxStock": 0.403807669878006,
+    "overCap": 0
+  },
+  "deep": {
+    "distribution": [
+      180419,
+      359234,
+      30880,
+      0,
+      0
+    ],
+    "extra": 30880,
+    "maxStock": 0.2508045732975006,
+    "overCap": 0
+  },
+  "continued": {
+    "distribution": [
+      158324,
+      327425,
+      82976,
+      1808,
+      0
+    ],
+    "extra": 86592,
+    "maxStock": 0.4817741811275482,
+    "overCap": 0
+  },
+  "settled": {
+    "distribution": [
+      167395,
+      327308,
+      74718,
+      1112,
+      0
+    ],
+    "extra": 76942,
+    "maxStock": 0.47052809596061707,
+    "overCap": 0
+  }
+}

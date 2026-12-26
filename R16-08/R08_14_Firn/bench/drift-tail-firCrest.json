@@ -1,0 +1,170 @@
+{
+  "dry": {
+    "active": 0,
+    "totalTail": 57770,
+    "positiveLedger": 0,
+    "2": {
+      "endpoints": 876,
+      "wet": 0,
+      "maxMm": 0.0,
+      "nearestFreeMm": null,
+      "within20mm": 0,
+      "within10cm": 0
+    },
+    "7": {
+      "endpoints": 584,
+      "wet": 0,
+      "maxMm": 0.0,
+      "nearestFreeMm": null,
+      "within20mm": 0,
+      "within10cm": 0
+    }
+  },
+  "first": {
+    "active": 0,
+    "totalTail": 57770,
+    "positiveLedger": 0,
+    "2": {
+      "endpoints": 876,
+      "wet": 0,
+      "maxMm": 0.0,
+      "nearestFreeMm": null,
+      "within20mm": 0,
+      "within10cm": 0
+    },
+    "7": {
+      "endpoints": 584,
+      "wet": 567,
+      "maxMm": 3.314519166946411,
+      "nearestFreeMm": null,
+      "within20mm": 0,
+      "within10cm": 0
+    }
+  },
+  "steady": {
+    "active": 161,
+    "totalTail": 57770,
+    "positiveLedger": 289,
+    "2": {
+      "endpoints": 876,
+      "wet": 0,
+      "maxMm": 0.0,
+      "nearestFreeMm": 1354.9294940733198,
+      "within20mm": 0,
+      "within10cm": 0
+    },
+    "7": {
+      "endpoints": 584,
+      "wet": 576,
+      "maxMm": 9.392913818359375,
+      "nearestFreeMm": 5756.994910636053,
+      "within20mm": 0,
+      "within10cm": 0
+    }
+  },
+  "squall": {
+    "active": 138,
+    "totalTail": 57770,
+    "positiveLedger": 690,
+    "2": {
+      "endpoints": 876,
+      "wet": 0,
+      "maxMm": 0.0,
+      "nearestFreeMm": 1145.0337728367538,
+      "within20mm": 0,
+      "within10cm": 0
+    },
+    "7": {
+      "endpoints": 584,
+      "wet": 577,
+      "maxMm": 11.603385925292969,
+      "nearestFreeMm": 6515.155799008613,
+      "within20mm": 0,
+      "within10cm": 0
+    }
+  },
+  "easing": {
+    "active": 168,
+    "totalTail": 57770,
+    "positiveLedger": 692,
+    "2": {
+      "endpoints": 876,
+      "wet": 0,
+      "maxMm": 0.0,
+      "nearestFreeMm": 1156.3288101253888,
+      "within20mm": 0,
+      "within10cm": 0
+    },
+    "7": {
+      "endpoints": 584,
+      "wet": 579,
+      "maxMm": 9.503790855407715,
+      "nearestFreeMm": 5833.486042165726,
+      "within20mm": 0,
+      "within10cm": 0
+    }
+  },
+  "deep": {
+    "active": 104,
+    "totalTail": 57770,
+    "positiveLedger": 827,
+    "2": {
+      "endpoints": 876,
+      "wet": 0,
+      "maxMm": 0.0,
+      "nearestFreeMm": 1302.4280844436128,
+      "within20mm": 0,
+      "within10cm": 0
+    },
+    "7": {
+      "endpoints": 584,
+      "wet": 579,
+      "maxMm": 10.288899421691895,
+      "nearestFreeMm": 6646.942635517424,
+      "within20mm": 0,
+      "within10cm": 0
+    }
+  },
+  "continued": {
+    "active": 145,
+    "totalTail": 57770,
+    "positiveLedger": 933,
+    "2": {
+      "endpoints": 876,
+      "wet": 0,
+      "maxMm": 0.0,
+      "nearestFreeMm": 1361.1220255064345,
+      "within20mm": 0,
+      "within10cm": 0
+    },
+    "7": {
+      "endpoints": 584,
+      "wet": 579,
+      "maxMm": 11.581188201904297,
+      "nearestFreeMm": 6535.842335981246,
+      "within20mm": 0,
+      "within10cm": 0
+    }
+  },
+  "settled": {
+    "active": 114,
+    "totalTail": 57770,
+    "positiveLedger": 972,
+    "2": {
+      "endpoints": 876,
+      "wet": 0,
+      "maxMm": 0.0,
+      "nearestFreeMm": 1327.2428976379485,
+      "within20mm": 0,
+      "within10cm": 0
+    },
+    "7": {
+      "endpoints": 584,
+      "wet": 579,
+      "maxMm": 11.177990913391113,
+      "nearestFreeMm": 6895.072775052607,
+      "within20mm": 0,
+      "within10cm": 0
+    }
+  }
+}

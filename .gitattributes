@@ -1,0 +1,6 @@
+# Retain the byte-identical input snapshot on Windows and Linux.
+* -text
+*.png binary
+*.bin binary
+*.npz binary
+*.u8 binary

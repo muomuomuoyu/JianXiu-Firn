@@ -1,0 +1,37 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 282c7dd99165503082d5710f478d3836, type: 3}
+  m_Name: Thunder
+  m_EditorClassIdentifier: Assembly-CSharp::TianJian.BlizzardV02.WeatherProfile
+  intensity: 0.97
+  snowfall: 0.96
+  coverage: 0.87
+  windSpeed: 18
+  windYaw: 68
+  gustFrequency: 0.20
+  visibility: 33
+  lightningInterval: 24
+  flashStrength: 0.8
+  comfortMode: 1
+  thunderVolume: 0.65
+  nearThunder:
+  - {fileID: 8300000, guid: 429af8f8908359e1889bfc1aa71f5e4e, type: 3}
+  - {fileID: 8300000, guid: 1d8d01a4d5b751f3aed19ac554eeab71, type: 3}
+  farThunder:
+  - {fileID: 8300000, guid: d2fcfcef0a545135a33d571802344142, type: 3}
+  - {fileID: 8300000, guid: 26fb091636d35b2fb6a71bd0a749def1, type: 3}
+  windLoop: {fileID: 8300000, guid: 70e4a8a7c7135cea90cdf60de91d7cfa, type: 3}
+  thickness: 0.19
+  footprintDepth: 0.145
+  recoverySeconds: 101.25
+  interactionRange: 24
+  accumulationSeconds: 65

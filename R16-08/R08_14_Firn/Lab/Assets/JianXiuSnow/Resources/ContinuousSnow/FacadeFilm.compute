@@ -1,0 +1,187 @@
+#pragma kernel Step
+#pragma kernel StepAngular
+#pragma kernel Reset
+#pragma kernel Probe
+#pragma kernel AreaProbe
+#pragma kernel MaterialProbe
+#pragma kernel ReliefProbe
+#include "FacadeFilm.hlsl"
+StructuredBuffer<float4> Source;  // rest xyz, edge distance
+StructuredBuffer<uint> Sky;
+RWByteAddressBuffer Output;
+uint Count,StartNode;
+float DriftX,DriftZ,Incident,Seconds,SettlingSpeed;
+float wallSky(uint word,float2 drift){
+    float speed=length(drift);
+    float section=frac(atan2(drift.y,drift.x+.00000001)/6.28318530718)*8;
+    uint i=(uint)floor(section)&7,j=(i+1)&7;
+    float f=frac(section),a=float(word&1u),v[3];
+    [unroll]for(uint s=0;s<3;s++)v[s]=lerp(float((word>>(1+8*s+i))&1u),float((word>>(1+8*s+j))&1u),f);
+    const float first=.9/3.5;
+    if(speed<first)return lerp(a,v[0],speed/first);
+    if(speed<.8)return lerp(v[0],v[1],(speed-first)/(.8-first));
+    return lerp(v[1],v[2],saturate(speed-.8));
+}
+// New receivers carry 16 headings on each of eight arrival slopes. Keep the
+// original kernel for old archives and do not bind the new buffer on that path.
+StructuredBuffer<uint4> Aperture;
+static const float slopeKnots[8]={.125,.9/3.5,.45,.8,1.25,1.8,3.2,6.4};
+float ringAccess(uint4 aperture,uint ring,uint heading,float fraction){
+    uint bits=aperture[ring>>1]>>((ring&1u)*16u);
+    return lerp(float((bits>>heading)&1u),float((bits>>((heading+1)&15u))&1u),fraction);
+}
+float wallAngularSky(uint word,uint4 aperture,float2 drift){
+    float slope=length(drift);
+    if(slope<1e-6)return float(word&1u);
+    float section=frac(atan2(drift.y,drift.x)/6.28318530718)*16.;
+    uint heading=(uint)floor(section)&15u;
+    float az=frac(section);
+    if(slope<slopeKnots[0])return lerp(float(word&1u),ringAccess(aperture,0,heading,az),slope/slopeKnots[0]);
+    uint lo=0;
+    [unroll]for(uint i=1;i<7;i++)if(slope>=slopeKnots[i])lo=i;
+    uint hi=lo+1u;
+    float f=saturate((slope-slopeKnots[lo])/(slopeKnots[hi]-slopeKnots[lo]));
+    return lerp(ringAccess(aperture,lo,heading,az),ringAccess(aperture,hi,heading,az),f);
+}
+// Quadrature over arrival slopes and headings. The contribution of each ray is
+// its projected incidence times its own baked visibility. Both the marginal
+// and sheltered parts share the same gravity, wind and appearance code.
+float arrival(bool detailed,uint word,uint4 aperture,float3 n,float2 v){
+    float access=detailed?wallAngularSky(word,aperture,v):wallSky(word,v);
+    return access*max(0,n.y-dot(n.xz,v));
+}
+// The same lateral fluctuations affect colliding flakes and surface air shear.
+static const float centralWeight=.46, sideWeight=.27, lateralSpread=.52;
+float wallIncoming(bool detailed,uint word,uint4 aperture,float3 n,float2 v){
+    float2 crossWind=float2(-v.y,v.x);
+    float flux=0;
+    [unroll] for(int i=0;i<3;i++){
+        float scale=i==0?.48:i==1?1.:1.52;
+        float2 along=scale*v;
+        float2 lateral=scale*lateralSpread*crossWind;
+        float group=centralWeight*arrival(detailed,word,aperture,n,along)
+                  +sideWeight*(arrival(detailed,word,aperture,n,along+lateral)+arrival(detailed,word,aperture,n,along-lateral));
+        flux+=(i==1?.42:.29)*group;
+    }
+    return flux;
+}
+// In a receiver's front half-circle, geometry changes access at silhouette edges.
+// Simple fans contain up to three ordered edge positions. Complex ones store
+// 27 samples. A horizontal receiver uses a full circle with a repeated seam.
+float wallWindFan(uint word,float2 drift,float2 normal){
+    float2 source=-drift;
+    float t;
+    if(dot(normal,normal)>1e-14){
+        float across=normal.x*source.y-normal.y*source.x;
+        t=saturate(.5+atan2(across,dot(normal,source))/3.14159265359);
+    }else{
+        t=frac(atan2(source.y,source.x)/6.28318530718);
+    }
+    if((word&(1u<<27))!=0u){
+        uint changes=(word>>25)&3u, state=(word>>24)&1u;
+        [unroll]for(uint i=0u;i<3u;i++)
+            if(i<changes && t*255.>=float((word>>(8u*i))&255u))state^=1u;
+        return float(state);
+    }
+    float section=26.*t;
+    uint j=min(25u,uint(floor(section)));
+    return lerp(float((word>>j)&1u),float((word>>(j+1u))&1u),section-float(j));
+}
+// New angular archives can supply 28 directly measured horizontal wind paths in
+// bits 1..28 of the existing sky word. Bit zero remains vertical precipitation.
+// Older archives approximate air shelter with their shallowest arrival ring.
+float wallWindAccess(bool detailed,uint legacy,uint4 aperture,float2 drift,float3 normal){
+    if(dot(drift,drift)<1e-10)return 0;
+    float turns=frac(atan2(drift.y,drift.x)/6.28318530718);
+    if(detailed && (legacy&0x80000000u)!=0u){
+        // The receiver itself blocks a horizontal ray immediately behind its face.
+        if(dot(normal.xz,drift)>1e-7*length(drift))return 0;
+        if((legacy&0x40000000u)!=0u)return wallWindFan((legacy>>1)&0x0fffffffu,drift,normal.xz);
+        float az=28.*turns;
+        uint h=uint(floor(az))%28u;
+        uint next=(h+1u)%28u;
+        return lerp(float((legacy>>(1u+h))&1u),float((legacy>>(1u+next))&1u),frac(az));
+    }
+    if(detailed){
+        float az=16*turns;uint i=(uint)floor(az)&15u;
+        return ringAccess(aperture,7,i,frac(az));
+    }
+    float az=8*turns;uint i=(uint)floor(az)&7u;
+    return lerp(float((legacy>>(17u+i))&1u),float((legacy>>(17u+((i+1u)&7u)))&1u),frac(az));
+}
+// Excess tangential airspeed (m/s) on this ray. Its normal component impinges
+// on the wall and supplies snow, but does not slide deposited grains along it.
+float wallExcessShear(bool detailed,uint word,uint4 aperture,float3 n,float2 wind){
+    float3 air=float3(wind.x,0,wind.y);
+    float tangentSpeed=length(air-n*dot(air,n));
+    const float threshold=.875; // Original onset at .25 drift and 3.5 m/s fall.
+    return max(0,tangentSpeed-threshold)*wallWindAccess(detailed,word,aperture,wind,n);
+}
+float wallShear(bool detailed,uint word,uint4 aperture,float3 n,float2 drift){
+    // Old replay callers that omit SettlingSpeed used the 3.5 m/s reference.
+    float2 wind=drift*(SettlingSpeed>0?SettlingSpeed:3.5);
+    float2 lateral=lateralSpread*float2(-wind.y,wind.x);
+    return centralWeight*wallExcessShear(detailed,word,aperture,n,wind)
+        +sideWeight*(wallExcessShear(detailed,word,aperture,n,wind+lateral)
+                     +wallExcessShear(detailed,word,aperture,n,wind-lateral));
+}
+void emitVertex(uint i,float h,float3 p,float3 n,float edge){
+    // Only the bench and coping have horizontal faces in this receiver stream.
+    // Reduce rim depth smoothly on the real supported footprint; do not form a floating lid.
+    float inset=n.y>.7?h*smoothstep(0,max(.005,h*1.3),edge):min(h,.004);
+    float3 displaced=p+n*(inset+.00022);
+    // Each lane owns its own history. Keep immutable mesh attributes
+    // intact across Reset, Step, and StepAngular.
+    Output.Store3(i*40u,asuint(displaced));
+    Output.Store(i*40u+36u,asuint(h));
+}
+[numthreads(128,1,1)]void Reset(uint id:SV_DispatchThreadID){
+    uint i=id+StartNode;if(i>=Count)return;
+    float4 a=Source[i];
+    emitVertex(i,0,a.xyz,asfloat(Output.Load3(i*40u+12u)),a.w);
+}
+void advanceNode(uint id,bool detailed,uint4 aperture){
+    uint i=id+StartNode;if(i>=Count)return;
+    float4 a=Source[i];float2 drift=float2(DriftX,DriftZ);
+    float3 n=asfloat(Output.Load3(i*40u+12u));
+    float relief=asfloat(Output.Load(i*40u+28u));
+    float retained=asfloat(Output.Load(i*40u+36u));
+    float intake=wallIncoming(detailed,Sky[i],aperture,n,drift);
+    float shear=wallShear(detailed,Sky[i],aperture,n,drift);
+    float h=wallAdvance(retained,n,relief,max(0,Incident)*intake,shear,Seconds);
+    emitVertex(i,h,a.xyz,n,a.w);
+}
+[numthreads(128,1,1)]void Step(uint id:SV_DispatchThreadID){advanceNode(id,false,0);}
+[numthreads(128,1,1)]void StepAngular(uint id:SV_DispatchThreadID){
+    if(id+StartNode<Count)advanceNode(id,true,Aperture[id+StartNode]);
+}
+StructuredBuffer<float4> ProbeSite;
+RWStructuredBuffer<float> Grain;
+float ProbeNx,ProbeNy,ProbeNz,ProbeFootprint;
+[numthreads(128,1,1)]void Probe(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;float4 a=ProbeSite[i];Grain[i]=wallFilmOpacity(a.xyz,float3(ProbeNx,ProbeNy,ProbeNz),a.w,ProbeFootprint);
+}
+[numthreads(128,1,1)]void AreaProbe(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    float4 a=ProbeSite[2*i],b=ProbeSite[2*i+1];
+    Grain[i]=wallFilmOpacity(a.xyz,b.xyz,a.w,b.w);
+}
+
+// Replay the forward material's surface-depth gate and local optical calculation.
+RWStructuredBuffer<float4> FilmResponse;
+[numthreads(128,1,1)]void MaterialProbe(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    float4 a=ProbeSite[3*i], b=ProbeSite[3*i+1], o=ProbeSite[3*i+2];
+    float3 contact=wallContactNormal(b.xyz,o.xyz,o.w,a.w,b.w);
+    FilmResponse[i]=float4(wallLitNormal(b.xyz,contact,a.w),wallFilmOnReceiver(a.xyz,b.xyz,contact,a.w,b.w));
+}
+
+// Replay the wall material with the same interpolated receiver roughness and
+// depth-validated normal used by the forward pass.
+[numthreads(128,1,1)]void ReliefProbe(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    float4 p=ProbeSite[4*i],n=ProbeSite[4*i+1],o=ProbeSite[4*i+2];
+    float rough=ProbeSite[4*i+3].x;
+    float3 contact=wallContactNormal(n.xyz,o.xyz,o.w,p.w,n.w);
+    FilmResponse[i]=wallDeposit(p.xyz,n.xyz,contact,p.w,n.w,rough);
+}

@@ -1,0 +1,268 @@
+#pragma kernel Build
+#pragma kernel MatchEnvelope
+#pragma kernel Deck
+#pragma kernel Shade
+#pragma kernel Compact
+#pragma kernel Zero
+// The rim is a view reconstruction over existing stocks, with no simulation inlet.
+ByteAddressBuffer Data,Faces,Bed;
+ByteAddressBuffer Groups;
+ByteAddressBuffer Owners;
+uint Active,Backing;
+float3 Eye;
+float4 ClipPlanes[6];
+bool distant(uint i,float guard){
+    float4 sphere=asfloat(Groups.Load4((i>>7u)*16));
+    if(length(sphere.xyz-Eye)>sphere.w+guard)return true;
+    // The padded sphere covers the sampled relief. Sweep the bound
+    // through the full vertical clearance, including the neighbour ring
+    // used for normals. No eave pass casts into the visible frustum.
+    float pad=sphere.w+guard-13.6;
+    [unroll]for(int k=0;k<6;k++){
+        float4 plane=ClipPlanes[k];
+        if(dot(plane,float4(sphere.xyz,1))+max(0.,1.2*plane.y)<-pad)return true;
+    }
+    return false;
+}
+#include "SampleStock14.hlsl"
+StructuredBuffer<float2> Stock;
+#include "ViewMask14.hlsl"
+RWByteAddressBuffer Vertex,Indices;
+RWBuffer<uint> Args;
+uint Count,FaceCount,Limited;
+float Blend,Join;
+
+[numthreads(1,1,1)]
+void Zero(uint i:SV_DispatchThreadID){
+    Args[0]=0;Args[1]=1;Args[2]=0;Args[3]=0;Args[4]=0;
+    Args[5]=0;Args[6]=1;Args[7]=3*FaceCount;Args[8]=0;Args[9]=0;
+}
+[numthreads(128,1,1)]
+void Build(uint i:SV_DispatchThreadID){
+    if(i>=Count||distant(i,13.9))return;
+    uint a=i*56,v=i*32;
+    float4 p=asfloat(Data.Load4(a));
+    uint4 ids=Data.Load4(a+16);
+    float3 d=p.xyz-Eye;
+    float alpha=1-smoothstep(8.5,13.5,length(d));
+    if(Limited && (ViewBits14(ids.x)&2u)==0)alpha=0;
+    if(alpha>0&&Active!=0&&Backing==0){
+        uint flags=Owners.Load((ids.x>>2)*4)>>((ids.x&3)*8);
+        if((flags&Active&255u)!=0)alpha*=.49;
+    }
+    float h=0,optical=0;
+    bool flashing=Backing!=0 && Data.Load(a+52)==0xffffffffu;
+    float hollow=flashing?max(0.,p.w-1.):0.;
+    if(flashing)p.w=min(1.,p.w);
+    bool foot=Backing!=0 && (asuint(p.w)&0x80000000u)!=0;
+    bool lip=Backing==0 && p.w<0.;
+    uint tag=lip?uint(-p.w-1.):0u;
+    float wallSupport=(tag>>12)/255.;
+    p.w=lip?(tag&4095u)/4095.:abs(p.w);
+    if(alpha>0){
+        uint2 packed=Data.Load2(a+32);
+        float4 w=float4(f16tof32(packed.x&65535),f16tof32(packed.x>>16),f16tof32(packed.y&65535),f16tof32(packed.y>>16));
+        float weighted=0,support=0,room=0;
+        [unroll]for(uint k=0;k<4;k++){
+            float2 s=Stock[ids[k]];
+            float4 donor=asfloat(Bed.Load4(ids[k]*44));
+            float depth=receiverDepth(ids[k],p.xz-donor.xz,s,Blend);
+            weighted+=w[k]*depth;
+            support+=w[k]*(donor.y-p.y);
+            room+=w[k]*max(0,donor.y+donor.w-p.y);
+        }
+        // Keep incipient films on their individual source faces. Let buried
+        // relief influence the target free surface only after there is stock.
+        float exposed=weighted+clamp(support,-.44*weighted,.18*weighted)*smoothstep(.007,.032,weighted);
+        float inset=.00038+smoothstep(.007,.036,weighted)*min(.005,.15*weighted);
+        float shoulder=smoothstep(.001,.027,exposed);
+        float contact=p.w*lerp(1.,.51+.49*p.w,shoulder);
+        if(lip){
+            // A scanned return is recessed into the ornament. Hold the
+            // outside cut down and resolve a wedge against the actual disk.
+            float roll=smoothstep(.004,.040,weighted);
+            float rise=min(.012,weighted*.24)*roll;
+            contact=lerp(contact,sqrt(saturate(p.w))*.94,roll);
+            contact*=smoothstep(.025,.39,p.w);
+            inset-=rise*(1.-.44*p.w);
+            float bonded=pow(saturate(wallSupport),.62)*smoothstep(.003,.016,weighted);
+            exposed+=bonded*min(.037,weighted*1.87);
+        }
+        h=min(room,max(0,exposed-inset)*alpha*contact);
+        if(Backing!=0){
+            // Thin buried contact skin follows the original source triangles.
+            // It has no precipitation inlet, and never lifts the free surface.
+            // The embossed wall flashing has steep facets and separate
+            // donor clearance. Seat the coating on its own measured surface.
+            // The first grains track each stamped face. A continuous coat
+            // above the grain scale fills along gravity instead of pushing
+            // adjacent triangle strips apart at steep seams.
+            float seat=flashing?min(.0072,weighted*.95)+hollow*min(.010,weighted*.75):min(.009,weighted*.54);
+            h=min(room,max(0,seat-.00010)*alpha*p.w);
+            // Silhouette geometry lies inside the stock. Optical thickness
+            // is the stock traversed, not the numerical seating offset.
+            if(h>0)optical=min(room,weighted*alpha*p.w);
+        }
+    }
+    if(flashing){
+        float3 normal=asfloat(Data.Load3(a+40));
+        float spread=smoothstep(.004,.0069,h);
+        p.xz+=normal.xz*lerp(min(.00068,.14*h),min(.0025,.54*h),spread);
+    }
+    if(foot){
+        // Only wrap where the source tile actually has a vertical return.
+        // Bind the depth of the roll to the live layer and stop at the
+        // measured lower edge. This never contributes to transport.
+        float3 wall=asfloat(Data.Load3(a+40));
+        float drop=min(wall.z,min(1.38*optical,3.0*h));
+        p.y-=drop;
+        p.xz+=wall.xy*min(.00075,drop*.35);
+    }else p.y+=h;
+    Vertex.Store3(v,asuint(p.xyz));
+    Vertex.Store2(v+24,asuint(float2(1-p.w,Backing?optical:h)));
+}
+// Follow the exact animated timber boundary. The five stations share a
+// parent. The top copies its position/normal, the lower one seats just
+// inside the solid, and two intermediate stations describe a rounded lip.
+ByteAddressBuffer Parent;
+[numthreads(128,1,1)]
+void Deck(uint i:SV_DispatchThreadID){
+    if(i>=Count||distant(i,13.9))return;
+    uint a=i*56,v=i*32;
+    uint key=Data.Load(a+16);
+    float4 baseSite=asfloat(Data.Load4(a));
+    float t=baseSite.w;
+    float3 pos=baseSite.xyz,n=float3(0,1,0);
+    float cover=0;
+    if(!Limited || (ViewBits14(key)&2u)!=0){
+        float3 crest=asfloat(Parent.Load3(key*32));
+        float thickness=max(0.,crest.y-baseSite.y);
+        float2 side=asfloat(Data.Load2(a+40));
+        float2 q=baseSite.xz;
+        float ripples=sin(dot(q,float2(11.,17.)))+.48*sin(dot(q,float2(36.,43.)));
+        float scallop=.84+.18*ripples+.045*cos(dot(q,float2(75.,63.)));
+        float radius=min(.014,thickness*.61)*scallop;
+        float alpha=1.-smoothstep(10.,13.45,length(Eye-baseSite.xyz));
+        float reach=radius*(t*(2.15-t*1.54))*alpha;
+        pos=lerp(crest,baseSite.xyz,t*(.26+.74*t)+.18*ripples*t*(1.-t));
+        pos.xz+=side*reach;
+        pos.y-=t*t*min(.0006,thickness*.11);
+        float3 top=asfloat(Parent.Load3(key*32+12));
+        float3 outward=float3(side.x,.14+.39*(1.-t)+.10*ripples,side.y);
+        n=normalize(lerp(top,outward,smoothstep(0.,.78,t)));
+        cover=asfloat(Parent.Load(key*32+28))*alpha;
+    }
+    Vertex.Store3(v,asuint(pos));
+    Vertex.Store3(v+12,asuint(n));
+    Vertex.Store2(v+24,asuint(float2(1,cover)));
+}
+float3 pos(uint i){return asfloat(Vertex.Load3(i*32));}
+float cover(uint i){return asfloat(Vertex.Load(i*32+28));}
+[numthreads(128,1,1)]
+void Shade(uint i:SV_DispatchThreadID){
+    if(i>=Count||distant(i,13.8))return;
+    uint4 s=Data.Load4(i*56+40);
+    float3 n;
+    [branch]if(Backing && s.w==0xffffffffu){
+        n=asfloat(s.xyz);
+        // Where the coat fills an embossed recess, the free surface
+        // increasingly follows gravity instead of the bevel underneath.
+        // Match the rounded pitch of the adjoining sheet. Keep the
+        // original dry edge and the silhouette at the support position.
+        float relief=saturate(asfloat(Data.Load(i*56+12))-1.);
+        float packedSnow=smoothstep(.002,.008,cover(i))*smoothstep(.06,.68,relief);
+        n.y=max(n.y,lerp(.85,1.42,packedSnow)*length(n.xz));
+    }else{
+        if(Backing&&(Data.Load(i*56+12)&0x80000000u)!=0)s=Data.Load4(s.w*56+40);
+        n=cross(pos(s.w)-pos(s.z),pos(s.y)-pos(s.x));
+    }
+    n.y=max(1.e-7,n.y);
+    // Tiny facets on interlocking lips may have only a one-sided secant.
+    // Limit the shading slope there without changing the support geometry.
+    if(Backing)n.y=max(n.y,.85*length(n.xz));
+    else n.y=max(n.y,.48*length(n.xz));
+    n=normalize(n);
+    if(Backing){
+        // Stock is measured vertically. A ray grazing the thin coat
+        // crosses more powder than a vertical ray. Bound the path by
+        // the facet's finite extent. No change to world positions.
+        float3 v=normalize(Eye-pos(i));
+        float factor=clamp(n.y/max(.18,abs(dot(n,v))),1,3.8);
+        float optical=cover(i);
+        // Conforming flashing is sampled on its actual support. Once
+        // grains join, account for the longer ray through even a thin
+        // coat. Keep a dry surface and isolated crystals unchanged.
+        float coverage=s.w==0xffffffffu?smoothstep(.00024,.0011,optical):smoothstep(.0008,.002,optical);
+        Vertex.Store(i*32+28,asuint(optical*lerp(1,factor,coverage)));
+    }
+    Vertex.Store3(i*32+12,asuint(n));
+}
+// Roof and ceramic returns share a free-surface envelope. Only a
+// measured near-coincidence can bind two layers, never a dry overhang.
+// No physical stock is transferred here. Each thread writes its own
+// underlying patch and reads the completed, immutable roof buffer.
+ByteAddressBuffer Envelope,SupportMap;
+uint SurfaceCount;
+[numthreads(128,1,1)]
+void MatchEnvelope(uint i:SV_DispatchThreadID){
+    if(i>=Count || distant(i,13.7))return;
+    uint4 link=SupportMap.Load4(16*i);
+    uint q=link.w>>24;
+    if(q==0 || any(link.xyz>=SurfaceCount))return;
+    float h=cover(i);
+    if(h<=.002)return;
+    float2 uv=float2(link.w&4095u,(link.w>>12u)&4095u)/4095.;
+    float3 bary=float3(max(0.,1.-uv.x-uv.y),uv);
+    bary/=max(1.,bary.x+bary.y+bary.z);
+    float y=0,d=0;
+    float3 n=0;
+    [unroll]for(uint j=0;j<3;j++){
+        uint b=32*link[j];
+        float depth=asfloat(Envelope.Load(b+28));
+        if(depth<=.0001)return;
+        d+=bary[j]*depth;
+        y+=bary[j]*asfloat(Envelope.Load(b+4));
+        n+=bary[j]*asfloat(Envelope.Load3(b+12));
+    }
+    float here=pos(i).y;
+    float delta=y-here;
+    float stock=min(d,h);
+    float reach=q/255.;
+    float bridge=smoothstep(.002,.020,stock)*smoothstep(0.,1.,reach)
+                  *(1.-smoothstep(.016,.057,abs(delta)));
+    // Keep an inset under the visible envelope. Do not extrapolate its
+    // height across an unsupported edge. Never add a second intake here.
+    float dh=clamp(delta-.0008,-.38*stock,.42*stock)*bridge;
+    dh=min(dh,0.)+max(dh,0.)*smoothstep(.68,.99,reach);
+    float3 old=asfloat(Vertex.Load3(i*32+12));
+    float3 result=lerp(old,n,bridge);
+    if(dot(result,result)>1.e-10)Vertex.Store3(i*32+12,asuint(normalize(result)));
+    Vertex.Store(i*32+4,asuint(here+dh));
+}
+
+groupshared uint blockCount[2],blockStart[2];
+[numthreads(128,1,1)]
+void Compact(uint i:SV_DispatchThreadID,uint lane:SV_GroupIndex,uint group:SV_GroupID){
+    if(distant(group*128,13.6))return;
+    if(lane<2)blockCount[lane]=0;
+    GroupMemoryBarrierWithGroupSync();
+    uint3 t=0;uint local=0,bin=0;bool keep=false;
+    if(i<FaceCount){
+        t=Faces.Load3(i*12);
+        float3 height=float3(cover(t.x),cover(t.y),cover(t.z));
+        keep=max(height.x,max(height.y,height.z))>.00012;
+        bin=min(height.x,min(height.y,height.z))>Join+.00001?1:0;
+        if(keep)InterlockedAdd(blockCount[bin],3,local);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(lane<2){
+        uint size=blockCount[lane];
+        if(size){
+            uint head;InterlockedAdd(Args[lane*5],size,head);
+            if(lane==1){head=3*FaceCount-size-head;InterlockedMin(Args[7],head);}
+            blockStart[lane]=head;
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(keep)Indices.Store3((blockStart[bin]+local)*4,t);
+}

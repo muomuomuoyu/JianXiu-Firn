@@ -1,0 +1,210 @@
+{
+  "first-steps": [
+    {
+      "below150": 168418,
+      "components": 164,
+      "largest": 129737,
+      "pockets": [
+        2938,
+        3240,
+        3240,
+        2432
+      ],
+      "seamBelow125": 7944,
+      "seamBelow150": 9309,
+      "endBelow125": 488,
+      "endBelow150": 575
+    },
+    {
+      "below150": 168418,
+      "components": 164,
+      "largest": 129737,
+      "pockets": [
+        2938,
+        3240,
+        3240,
+        2432
+      ],
+      "seamBelow125": 7944,
+      "seamBelow150": 9309,
+      "endBelow125": 488,
+      "endBelow150": 575
+    }
+  ],
+  "first-edge": [
+    {
+      "maximum": 8.086,
+      "rms": 3.411
+    },
+    {
+      "maximum": 7.962,
+      "rms": 3.414
+    }
+  ],
+  "first-drip": [
+    {
+      "maximum": 7.906,
+      "rms": 3.192
+    },
+    {
+      "maximum": 7.826,
+      "rms": 3.239
+    }
+  ],
+  "first-outside": [
+    {
+      "maximum": 7.595,
+      "rms": 2.81
+    },
+    {
+      "maximum": 6.933,
+      "rms": 2.655
+    }
+  ],
+  "first-inside": [
+    {
+      "maximum": 11.117,
+      "rms": 3.497
+    },
+    {
+      "maximum": 10.119,
+      "rms": 3.211
+    }
+  ],
+  "steady-steps": [
+    {
+      "below150": 2884,
+      "components": 4,
+      "largest": 2876,
+      "pockets": [
+        1,
+        274,
+        707,
+        0
+      ],
+      "seamBelow125": 0,
+      "seamBelow150": 50,
+      "endBelow125": 0,
+      "endBelow150": 0
+    },
+    {
+      "below150": 2791,
+      "components": 5,
+      "largest": 2783,
+      "pockets": [
+        1,
+        272,
+        657,
+        0
+      ],
+      "seamBelow125": 0,
+      "seamBelow150": 19,
+      "endBelow125": 0,
+      "endBelow150": 0
+    }
+  ],
+  "deep-steps": [
+    {
+      "below150": 1887,
+      "components": 4,
+      "largest": 1879,
+      "pockets": [
+        0,
+        71,
+        487,
+        0
+      ],
+      "seamBelow125": 0,
+      "seamBelow150": 0,
+      "endBelow125": 0,
+      "endBelow150": 0
+    },
+    {
+      "below150": 1880,
+      "components": 5,
+      "largest": 1871,
+      "pockets": [
+        0,
+        70,
+        484,
+        0
+      ],
+      "seamBelow125": 0,
+      "seamBelow150": 0,
+      "endBelow125": 0,
+      "endBelow150": 0
+    }
+  ],
+  "deep-edge": [
+    {
+      "maximum": 5.939,
+      "rms": 2.749
+    },
+    {
+      "maximum": 5.939,
+      "rms": 2.749
+    }
+  ],
+  "deep-drip": [
+    {
+      "maximum": 4.86,
+      "rms": 2.275
+    },
+    {
+      "maximum": 4.86,
+      "rms": 2.275
+    }
+  ],
+  "deep-outside": [
+    {
+      "maximum": 7.373,
+      "rms": 2.526
+    },
+    {
+      "maximum": 7.373,
+      "rms": 2.526
+    }
+  ],
+  "deep-inside": [
+    {
+      "maximum": 9.674,
+      "rms": 2.874
+    },
+    {
+      "maximum": 9.674,
+      "rms": 2.874
+    }
+  ],
+  "settled-steps": [
+    {
+      "below150": 1368,
+      "components": 2,
+      "largest": 1367,
+      "pockets": [
+        0,
+        28,
+        319,
+        0
+      ],
+      "seamBelow125": 0,
+      "seamBelow150": 0,
+      "endBelow125": 0,
+      "endBelow150": 0
+    },
+    {
+      "below150": 1368,
+      "components": 2,
+      "largest": 1367,
+      "pockets": [
+        0,
+        28,
+        319,
+        0
+      ],
+      "seamBelow125": 0,
+      "seamBelow150": 0,
+      "endBelow125": 0,
+      "endBelow150": 0
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+CONTOUR_EDIT_READY index=True
+CORE14 READY NVIDIA GeForce RTX 4060 Laptop GPU
+SNOW_COMMIT 8747 MiB available, reserve 3072 MiB, mono 535, driver 180, managed heap 687
+SNOW_NEEDLE_SLOT index=0 bytes=62140320 capacity=1
+SNOW_COMMIT 7439 MiB available, reserve 2048 MiB, mono 545, driver 1083, managed heap 687
+JOINT_MOTION current step=0,02251063
+CORE14 FRAME jx-twig-deep 485,2368
+CORE14 FRAME jx-twig-dry 363,6796
+CORE14 FRAME jx-twig-first 373,965
+CORE14 FRAME jx-twig-whorl 358,8173
+CORE14 DONE

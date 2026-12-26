@@ -1,0 +1,67 @@
+#pragma kernel Bake
+uint N;
+StructuredBuffer<float3> Points,Normals;
+Texture2D<float4> Shade;
+SamplerState sampler_Shade;
+RWTexture2D<float4> Tint;
+float rand2(float2 p){
+    float3 q=frac(p.xyx*float3(.1031,.1030,.0973));
+    q+=dot(q,q.yzx+33.33);
+    return frac((q.x+q.y)*q.z);
+}
+float noise2(float2 p){
+    float2 base=floor(p),f=frac(p);
+    f=f*f*(3-2*f);
+    return lerp(lerp(rand2(base),rand2(base+float2(1,0)),f.x),
+                lerp(rand2(base+float2(0,1)),rand2(base+1),f.x),f.y);
+}
+[numthreads(8,8,1)]
+void Bake(uint2 q:SV_DispatchThreadID){
+    if(any(q>=N*4))return;
+    float2 uv=(q+.5)/(N*4.);
+    float2 st=clamp(uv*N-.5,0,N-1.001);
+    int idx=(int)st.y*N+(int)st.x;
+    float2 f=frac(st);
+    float3 p=lerp(lerp(Points[idx],Points[idx+1],f.x),lerp(Points[idx+N],Points[idx+N+1],f.x),f.y);
+    float3 n=normalize(lerp(lerp(Normals[idx],Normals[idx+1],f.x),lerp(Normals[idx+N],Normals[idx+N+1],f.x),f.y));
+    float3 old=Shade.SampleLevel(sampler_Shade,uv,0).rgb;
+    float macro=noise2(p.xz*.19);
+    float vein=noise2(float2(p.x*.62+p.z*.51,p.y*3.25+p.x*.39+macro*2));
+    float fine=noise2(p.xz*4.3+p.y*.63);
+    float fracture=noise2(p.xz*1.35+p.y*.49);
+    float band=abs(frac(.82*p.y+.11*p.x+.06*p.z+.32*fracture)-.5);
+    float relief=.29*macro+.39*vein+.22*fine+.10*fracture;
+    float3 slate=lerp(float3(.061,.074,.087),float3(.295,.278,.249),saturate(relief*1.35-.26));
+    slate*=.68+.32*smoothstep(.02,.14,band);
+    float ledge=n.y+.10*n.x+.34*(relief-.48)+.17*(fracture-.5);
+    // Exposed strata break at joints, snow collects in concavities.
+    // Use altitude along the bedding plane to avoid round blobs on cliffs.
+    float2 geol=float2(.78*p.x+.63*p.z,p.y+.13*p.x-.15*p.z);
+    float warp=noise2(geol*float2(.35,.22)+3.7*macro);
+    float shelf=noise2(float2(geol.x*.81,geol.y*4.85+1.6*warp));
+    float crack=abs(noise2(float2(geol.x*2.35,.86*geol.y))-.46);
+    float streak=noise2(geol*float2(2.4,.53)+warp*1.6);
+    float fissure=(1-smoothstep(.012,.062,crack))*smoothstep(.2,.6,warp);
+    slate*=.71+.28*streak+.26*shelf-.23*fissure;
+    float alpine=smoothstep(29,55,length(p.xz));
+    float joints=abs(noise2(geol*float2(1.15,.42)+warp)-.49);
+    float broken=smoothstep(.012,.088,joints)*saturate(.36+.92*shelf);
+    float exposed=(1-smoothstep(.54,.77,ledge+.31*(shelf-.5)+.16*(warp-.5)))*alpine;
+    slate*=.68+.46*broken+.15*fine;
+    float3 snow=old*(.93+.055*fine+.055*macro);
+    // Ease the albedo of the older snow into the fresh apron along
+    // wind-aligned drifts, before tree occlusion takes over in the grove.
+    float2 gap=abs(p.xz)-float2(15.15,13.65);
+    float d=max(gap.x,gap.y);
+    float apron=(1-smoothstep(.15,4.6,d+.82*(macro-.5)))*smoothstep(-3.6,-1.7,d);
+    float ridge=noise2(float2(p.x*.62-p.z*.7,p.x*2.7+p.z*2.6));
+    float3 powder=float3(.99,.99,.986)*(.982+.018*fine-.029*ridge);
+    float scatter=smoothstep(1.7,7.2,d)*(1-smoothstep(18.,30.,d));
+    float pocket=noise2(p.xz*.87+ridge*1.6)+.37*noise2(p.xz*4.62);
+    float scree=smoothstep(.94,1.22,pocket)*scatter*(1-smoothstep(.82,.995,n.y));
+    snow=lerp(snow,powder,apron);
+    snow=lerp(snow,slate,.86*scree);
+    float3 litSnow=float3(.80,.86,.93)*(.89+.082*shelf+.068*macro-.062*fissure);
+    snow=lerp(snow,litSnow,alpine*(1-smoothstep(.48,.88,n.y))*.83);
+    Tint[q]=float4(lerp(snow,slate,exposed),1);
+}

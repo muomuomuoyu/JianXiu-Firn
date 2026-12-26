@@ -1,0 +1,138 @@
+#pragma kernel TraceWind
+#pragma kernel PublishWind
+#pragma kernel Deliver
+#pragma kernel Capture
+#include "LipShed.hlsl"
+ByteAddressBuffer Bed;
+#include "BedAccess14.hlsl"
+StructuredBuffer<float2> Prev,WindHistory;
+StructuredBuffer<uint> Ranges,Packets,DestLinks;
+RWStructuredBuffer<float> Airborne,AcceptedAudit;
+RWStructuredBuffer<float2> Out;
+// Per flight duration: horizontal position & velocity before the final substep,
+// componentwise travelled bounds, ring slot and final-interval wind velocity.
+RWStructuredBuffer<float4> Tracks;
+uint Count,StartNode,HistoryCount,WindHead;
+float Auditing,Step,Accumulated;
+RWStructuredBuffer<float2> NewWind;
+float2 PendingWind;
+[numthreads(1,1,1)]
+void PublishWind(uint i:SV_DispatchThreadID){NewWind[WindHead]=PendingWind;}
+static const float dt=.1;
+static const float relaxation=2.5;
+
+// At a velocity reversal v(t*)=0, horizontal displacement from the
+// start of the interval is -tau*w*(x-log(1+x)), where x=-v0/w.
+// A crossing within one 0.1 s step guarantees 0 <= x <= exp(dt/tau)-1.
+// The fourth-order alternating bound slightly encloses the true extremum
+// without cancellation for small reversal velocities.
+float turningOffset(float v,float wind){
+    float x=-v/wind;
+    return -relaxation*wind*x*x*(.5+x*(-1./3.+x*.25));
+}
+void includeSpan(float2 p,float2 v,float2 end,float2 ve,float2 wind,inout float2 lo,inout float2 hi){
+    lo=min(lo,end);hi=max(hi,end);
+    float2 turn=p;
+    if(v.x*ve.x<0)turn.x+=turningOffset(v.x,wind.x);
+    if(v.y*ve.y<0)turn.y+=turningOffset(v.y,wind.y);
+    lo=min(lo,turn);hi=max(hi,turn);
+}
+[numthreads(64,1,1)]
+void TraceWind(uint i:SV_DispatchThreadID){
+    i+=StartNode;
+    if(i>=Count)return;
+    uint d=i+1;
+    float2 p=0,v=0,lo=0,hi=0;
+    const float response=1-exp(-dt/relaxation),a=relaxation*response;
+    for(uint k=0;k<d-1;k++){
+        float2 w=WindHistory[(WindHead+HistoryCount-d+k)%HistoryCount];
+        float2 end=p+v*a+w*(dt-a),ve=v+(w-v)*response;
+        includeSpan(p,v,end,ve,w,lo,hi);p=end;v=ve;
+    }
+    uint slot=(uint(Tracks[3*i+2].x)+1)%d;
+    float2 last=WindHistory[(WindHead+HistoryCount-1)%HistoryCount];
+    Tracks[3*i]=float4(p,v);Tracks[3*i+1]=float4(lo,hi);
+    Tracks[3*i+2]=float4(slot,last,0);
+}
+// Restricted original shafts have no lateral links. Tile the initial area
+// into disjoint runs and integrate only snow whose whole motion stays inside
+// a certified rectangle, including any turn during flight.
+float centralShare(uint mask,float2 lo,float2 hi){
+    if(all(lo==0)&&all(hi==0))return countbits(mask)/16.;
+    float total=0;
+    for(int z=0;z<4;z++){
+        uint row=(mask>>(4*z))&15u;
+        for(int x=0;x<4;){
+            if(!(row&(1u<<x))){x++;continue;}
+            int end=x+1;
+            while(end<4 && (row&(1u<<end)))end++;
+            uint bits=((1u<<end)-1u)^((1u<<x)-1u);
+            int bottom=z,top=z+1;
+            [unroll]for(int probe=0;probe<3;probe++){
+                uint before=(mask>>(4*max(0,bottom-1)))&bits;
+                uint after=(mask>>(4*min(3,top)))&bits;
+                if(bottom>0 && before==bits)bottom--;
+                if(top<4 && after==bits)top++;
+            }
+            float2 startLo=float2(x,z)*.25-.5,startHi=float2(end,z+1)*.25-.5;
+            float2 a=max(startLo,float2(x,bottom)*.25-.5-lo);
+            float2 b=min(startHi,float2(end,top)*.25-.5-hi);
+            float2 size=max(0.,b-a);
+            total+=size.x*size.y;x=end;
+        }
+    }
+    return total;
+}
+
+[numthreads(128,1,1)]
+void Deliver(uint i:SV_DispatchThreadID){
+    i+=StartNode;if(i>=Count)return;
+    uint target=Ranges[3*i],first=Ranges[3*i+1],size=Ranges[3*i+2];
+    float arrived=0;
+    for(uint j=0;j<size;j++){
+        uint ref=DestLinks[first+j],at=6*(ref>>4),dir=ref&15;
+        uint meta=Packets[at+2],d=meta>>9,tr=3*(d-1);
+        float4 tail=Tracks[tr+2];
+        float packet=Airborne[Packets[at+1]+uint(tail.x)];
+        if(packet<=0)continue;
+        float4 pv=Tracks[tr],bounds=Tracks[tr+1];
+        float a=asfloat(Packets[at+3]),b=asfloat(Packets[at+4]);
+        float2 end=pv.xy+a*pv.zw+b*tail.yz,ve=pv.zw+(tail.yz-pv.zw)*(a/relaxation);
+        float2 lo=bounds.xy,hi=bounds.zw;
+        includeSpan(pv.xy,pv.zw,end,ve,tail.yz,lo,hi);
+        uint clearMask=Packets[at+5];
+        if(clearMask!=65535u){arrived+=packet*centralShare(clearMask,lo/Step,hi/Step);continue;}
+        float2 cell=float2(int(dir%3)-1,int(dir/3)-1);
+        // Intersect initial packet area with the landing cell translated back
+        // to launch time. Also clip to the air box certified for this link.
+        float2 startLo=max(-.5,cell-.5-end/Step);
+        float2 startHi=min( .5,cell+.5-end/Step);
+        // Form a proven rectangle from adjacent clear boxes. This lets a packet
+        // drift into a neighbouring shaft and back when the wind reverses.
+        uint mask=meta&511u;
+        uint rows=8u|(cell.y<0?1u:cell.y>0?64u:0u);
+        bool left=(mask&rows)==rows,right=(mask&(4u*rows))==4u*rows;
+        uint row=2u|((left||cell.x<0)?1u:0u)|((right||cell.x>0)?4u:0u);
+        float2 minimum=float2(left?-1:0,(mask&row)==row?-1:min(0.,cell.y));
+        float2 maximum=float2(right?1:0,(mask&(row<<6))==(row<<6)?1:max(0.,cell.y));
+        // The diagonal corridor itself covers both orthogonal wings, even
+        // where an additional receiver on either wing failed coplanarity.
+        minimum=min(minimum,cell);maximum=max(maximum,cell);
+        startLo=max(startLo,minimum-.5-lo/Step);
+        startHi=min(startHi,maximum+.5-hi/Step);
+        float2 portion=saturate(startHi-startLo);
+        arrived+=packet*portion.x*portion.y;
+    }
+    float2 state=Out[target];float cap=asfloat(bedClearance14(target));
+    float accepted=min(arrived,max(0.,cap-state.x));
+    Out[target]=float2(state.x+accepted,state.y);
+    if(Auditing>.5)AcceptedAudit[i]+=accepted;
+}
+[numthreads(128,1,1)]
+void Capture(uint i:SV_DispatchThreadID){
+    i+=StartNode;if(i>=Count)return;
+    uint k=6*i,donor=Packets[k],d=Packets[k+2]>>9;
+    float bonded=min(Accumulated*.33,SITE_BOND14(donor));
+    float depth=releasedLipDepth(Prev[donor].x,bonded,bedFlags14(donor),Step)*(1.-(bedFlags14(donor)>>24)/12.);
+    Airborne[Packets[k+1]+uint(Tracks[3*(d-1)+2].x)]=depth;
+}

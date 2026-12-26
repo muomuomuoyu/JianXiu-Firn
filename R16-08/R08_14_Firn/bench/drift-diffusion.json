@@ -1,0 +1,20 @@
+{
+  "input": "firCrest/steady",
+  "nodes": 453866,
+  "changedTags": 10495,
+  "geometryNormalDepthBitwiseEqual": true,
+  "regionChanged": 43,
+  "regionPairs": 43,
+  "before": {
+    "medianMm": 10.739326477050781,
+    "maximumGapMm": 14.982223510742188,
+    "meanGapMm": 3.323166847229004,
+    "minMm": 4.071712493896484
+  },
+  "after": {
+    "medianMm": 15.703678131103516,
+    "maximumGapMm": 5.234241485595703,
+    "meanGapMm": 3.305778980255127,
+    "minMm": 9.801387786865234
+  }
+}

@@ -1,0 +1,393 @@
+// Source-conforming close-up reconstruction. All coordinates are in world metres.
+#include "SnowCoverage.hlsl"
+// Stock is the same current/previous field as the gallery's ordinary surface.
+#pragma kernel Resolve
+#pragma kernel ClearBudget
+#pragma kernel Measure
+#pragma kernel Restore
+#pragma kernel Relax
+#pragma kernel SmoothNormals
+#pragma kernel ClearFaces
+#pragma kernel SelectFaces
+ByteAddressBuffer Samples, SourceFaces, Bed, Sills;
+StructuredBuffer<float2> Stock;
+#include "ViewMask14.hlsl"
+StructuredBuffer<float> InHeight;
+RWStructuredBuffer<float> OutHeight;
+RWByteAddressBuffer Vertex, VisibleFaces;
+RWBuffer<uint> Args;
+uint Count, FaceCount, Limited, StartNode;
+float Blend, StockStep;
+#include "PhotoRoofLaps.hlsl"
+#include "FreeSurface.hlsl"
+RWStructuredBuffer<uint4> Budget;
+uint PatchCount;
+float2 stockRoom(uint id){
+    uint a=id*120;
+    uint4 donors=Samples.Load4(a+32);
+    float4 w=asfloat(Samples.Load4(a+48));
+    float depth=0, room=1e5;
+    [unroll] for(uint k=0;k<4;k++){
+        float2 h=Stock[donors[k]];
+        depth+=w[k]*max(0,lerp(h.y,h.x,Blend));
+
+    }
+    // A thick inventory can reach a farther point along the same bearing mesh.
+    // Use its baked geodesic distance in metres, shared by every draw pass.
+    float outside=max(0,abs(asfloat(Samples.Load(a+88)))-.053);
+    if(outside>0){
+        float reach=min(.047,.60*max(0,depth-.008));
+        depth*=1-smoothstep(.35*reach,max(.000001,reach),outside);
+    }
+    return float2(depth,asfloat(Samples.Load(a+92)));
+}
+
+[numthreads(256,1,1)]
+void Resolve(uint id:SV_DispatchThreadID){
+    id+=StartNode;
+    if(id>=Count)return;
+    uint a=id*120;
+    float4 p=asfloat(Samples.Load4(a)), normalBias=asfloat(Samples.Load4(a+16));
+    bool directRain=(asuint(p.w)&0x80000000u)!=0;
+    p.w=abs(p.w);
+    float2 sr=stockRoom(id);float depth=sr.x,room=sr.y;
+    // A curved lip may wrap onto the adjacent real side. The nearest funded
+    // donor must be within its own finite cohesive reach on this same sheet.
+    float reach=min(.053,.001+.48*depth);
+    uint packedDistance=Samples.Load(a+88);
+    float edgeDistance=abs(asfloat(packedDistance));
+    float side=1-smoothstep(.34*reach,reach,edgeDistance);
+    float support=lerp(side,1,smoothstep(.03,.45,normalBias.y));
+    depth*=support;
+    // Stocks on one line or a single isolated node do not enclose a supported
+    // area. Beyond a physical grid footprint carry only the finite cohesive
+    // reach funded by that inventory. This catches a lone owner propagated
+    // 45 mm down steep carved hair, and narrow ledges with one row of donors.
+    uint4 ids=Samples.Load4(a+32);
+    float2 d0=asfloat(Bed.Load3(ids.x*44)).xz,d1=asfloat(Bed.Load3(ids.y*44)).xz;
+    float2 d2=asfloat(Bed.Load3(ids.z*44)).xz,d3=asfloat(Bed.Load3(ids.w*44)).xz;
+    float2 u=d1-d0,v=d2-d0,b=d3-d0;
+    float projected=max(abs(u.x*v.y-u.y*v.x),max(abs(u.x*b.y-u.y*b.x),abs(v.x*b.y-v.y*b.x)));
+    float area=smoothstep(.05,.45,projected/max(StockStep*StockStep,1e-8));
+    float foot=StockStep*.707107;
+    float depositReach=1-smoothstep(foot+.24*depth,foot+max(.001,.75*depth),edgeDistance);
+    if(directRain && depth<.0055){
+        // This sky-visible surface owns the nearest horizontal weather footprint.
+        // Bound support by the finite square and use the existing four weather stocks.
+        float2 u0=abs(p.xz-d0),u1=abs(p.xz-d1),u2=abs(p.xz-d2),u3=abs(p.xz-d3);
+        float4 shares=asfloat(Samples.Load4(a+48));
+        float4 distances=float4(max(u0.x,u0.y),max(u1.x,u1.y),max(u2.x,u2.y),max(u3.x,u3.y));
+        distances=float4(shares.x>0?distances.x:1e20,shares.y>0?distances.y:1e20,
+                         shares.z>0?distances.z:1e20,shares.w>0?distances.w:1e20);
+        float cellDistance=min(min(distances.x,distances.y),min(distances.z,distances.w));
+        float cellWeight=1.-smoothstep(.4*StockStep,.5*StockStep,cellDistance);
+        if((packedDistance&0x80000000u)!=0){
+            // Both paths from this sample to adjoining stations have continuous,
+            // exposed source geometry. Only their shared interior edge vanishes.
+            float2 sites[4]={d0,d1,d2,d3};
+            [unroll] for(uint j=0;j<4;j++){
+                [unroll] for(uint k=j+1;k<4;k++){
+                    float2 delta=abs(sites[j]-sites[k]);
+                    bool axisX=delta.x>delta.y;
+                    float run=max(delta.x,delta.y);
+                    if(abs(run-StockStep)>=.001*StockStep || min(delta.x,delta.y)>=.001*StockStep || min(shares[j],shares[k])<=0)continue;
+                    float2 lo=min(sites[j],sites[k]), hi=max(sites[j],sites[k]);
+                    float2 ext=max(lo-p.xz,p.xz-hi);
+                    if((axisX?ext.x:ext.y)>=0)continue;
+                    float across=axisX?max(abs(p.z-lo.y),abs(p.z-hi.y)):max(abs(p.x-lo.x),abs(p.x-hi.x));
+                    float joinedWeight=1.-smoothstep(.4*StockStep,.5*StockStep,across);
+                    float2 s0=Stock[ids[j]],s1=Stock[ids[k]];
+                    float wet=min(lerp(s0.y,s0.x,Blend),lerp(s1.y,s1.x,Blend));
+                    cellWeight=max(cellWeight,joinedWeight*saturate(wet/max(1e-8,sr.x)));
+                }
+            }
+        }
+        depositReach=max(depositReach,cellWeight*(1.-smoothstep(.0012,.0055,depth)));
+    }
+    depth*=lerp(depositReach,1,area);
+    float limitedBearing=(1-area)*(1-smoothstep(.45,.78,normalBias.y));
+    float lateralSupport=max(0,normalBias.y)*p.w+StockStep*.5;
+    // A straight, steep bevel has a continuous projected bearing width
+    // even where the four nearest donor IDs change. One zero-weight transverse
+    // sample must not turn a 16 mm lip into a 104 mm pillar at a single vertex.
+    float planar=1-smoothstep(.00012,.0015,abs(normalBias.w));
+    float slender=1-smoothstep(1.3*StockStep,3.15*StockStep,lateralSupport);
+    float steep=1-smoothstep(.42,.70,normalBias.y);
+    limitedBearing=max(limitedBearing,planar*slender*steep);
+    float narrowLimit=.0015+.73*lateralSupport;
+    // Interpolate from the *funded* depth scale. The empty 1.2 m sky
+    // clearance at an exposed ledge must never dilute this bearing limit.
+    float wetCapacity=min(room,1.95*depth);
+    float allowed=limitedBearing>0?lerp(wetCapacity,min(wetCapacity,narrowLimit),limitedBearing):room;
+    depth=min(depth,allowed);
+    // At thin cover follow the source exactly. Under a thicker continuous pack,
+    // a local tangent-corrected top envelope attenuates small-scale substrate relief.
+    float h=max(0,depth+clamp(normalBias.w,-.32*depth,.32*depth)*smoothstep(.002,.035,depth));
+    // Rounded shoulder of finite-radius material, anchored vertically to the
+    // connected source boundary; nearby open air contributes neither stock nor reach.
+    // On a smooth turning substrate the loose contact fringe approaches the
+    // stone tangentially. A circular vertical edge at every sloping support
+    // seam exposes a cut in the snow equal to several centimetres in one texel.
+    float turning=(1-smoothstep(.32,.78,normalBias.y))*smoothstep(.00015,.00165,abs(normalBias.w));
+    float width=lerp(clamp(.68*h,.0015,.038),clamp(1.47*h,.002,.10),turning);
+    float t=saturate(p.w/width);
+    float roll=lerp(sqrt(max(0,t*(2-t))),t*t*(3-2*t),turning);
+    float cover=min(allowed,h*roll);
+    p.y+=cover;
+    OutHeight[id]=p.y;
+    uint dest=id*32;
+    Vertex.Store3(dest,asuint(p.xyz));
+    Vertex.Store3(dest+12,asuint(float3(allowed,0,0)));
+    Vertex.Store2(dest+24,asuint(float2(1-t,cover)));
+}
+// Barycentric coordinates of the centre on a triangle of neighbouring
+// horizontal projections. A positive interpolation reproduces every inclined
+// free surface exactly, including one whose gradient differs from the bed.
+float determinant2(float2 a,float2 b){return a.x*b.y-a.y*b.x;}
+void samplePlane(float2 a,float2 b,float2 c,float3 heights,inout float total,inout float combined){
+    float3 minors=float3(determinant2(b,c),determinant2(c,a),determinant2(a,b));
+    float area=minors.x+minors.y+minors.z;
+    float span=max(dot(a-b,a-b),max(dot(b-c,b-c),dot(c-a,c-a)));
+    if(abs(area)<max(1e-13,.008*span))return;
+    float3 weights=minors/area;
+    float margin=min(weights.x,min(weights.y,weights.z));
+    if(margin<-.000001)return;
+    float score=(.01+max(margin,0))*abs(area)/span;
+    combined+=score*dot(weights,heights);total+=score;
+}
+[numthreads(256,1,1)]
+void Relax(uint id:SV_DispatchThreadID){
+    id+=StartNode;
+    if(id>=Count)return;
+    float3 p=asfloat(Samples.Load3(id*120));
+    float4 base=asfloat(Vertex.Load4(id*32+16));
+    float initial=base.w;
+    float top=InHeight[id];
+    if(initial<.000119){OutHeight[id]=top;return;}
+    uint4 keys=Samples.Load4(id*120+64);
+    float3 qa=asfloat(Samples.Load3(keys.x*120))-p,qb=asfloat(Samples.Load3(keys.y*120))-p;
+    float3 qc=asfloat(Samples.Load3(keys.z*120))-p,qd=asfloat(Samples.Load3(keys.w*120))-p;
+    float2 a=qa.xz,b=qb.xz,c=qc.xz,d=qd.xz;
+    float4 heights=float4(InHeight[keys.x],InHeight[keys.y],InHeight[keys.z],InHeight[keys.w]);
+    float score=0,combined=0;
+    samplePlane(a,b,c,heights.xyz,score,combined);samplePlane(a,b,d,heights.xyw,score,combined);
+    samplePlane(a,c,d,heights.xzw,score,combined);samplePlane(b,c,d,heights.yzw,score,combined);
+    float mean=score>1e-8?combined/score:top;
+    // Never turn a dry site wet. Level the free surface within a bounded
+    // fraction of its own funded depth and within its overhead clearance.
+    float terrainCurvature=abs(asfloat(Samples.Load(id*120+28)));
+    float mobility=.65*smoothstep(.002,.028,initial)*smoothstep(.0003,.0025,terrainCurvature);
+    float stockTop=asfloat(Vertex.Load(id*32+4));
+    float limit=.44*initial;
+    float candidate=clamp(lerp(top,mean,mobility),stockTop-limit,stockTop+limit);
+    float room=asfloat(Vertex.Load(id*32+12));
+    // A contact cannot lose centimetres of depth along one millimetre of
+    // connected rock. Reuse the same four fetched neighbours, including their
+    // real 3-D separation so a substrate step is not misread as a thin lip.
+    float4 adj=max(0,heights-(p.y+float4(qa.y,qb.y,qc.y,qd.y)));
+    float4 grades=adj+.96*float4(length(qa),length(qb),length(qc),length(qd));
+    float cap=room;
+    [unroll]for(uint j=0;j<4;j++)if(keys[j]!=id)cap=min(cap,grades[j]);
+    OutHeight[id]=clamp(candidate,p.y,p.y+cap);
+}
+// Fixed-point mean depth per connected source component. Projected dual areas
+// sum to one per patch. Normalizing by its maximum physical stock (1.2 m in
+// MeshClimate) keeps every uint sum safely below 2^32 even on large objects.
+[numthreads(256,1,1)]
+void ClearBudget(uint id:SV_DispatchThreadID){if(id<PatchCount)Budget[id]=0;}
+float3 volumes(uint id){
+    float solid=asfloat(Samples.Load(id*120+4));
+    float h=max(0,InHeight[id]-solid);
+    float2 sr=stockRoom(id);
+    float room=max(0,asfloat(Vertex.Load(id*32+12))-h);
+    // Distribute the remaining component budget in proportion to the
+    // already graded layer. Adding a multiple of raw donor depth can undo
+    // that grading at one isolated donor in the last pass and create a spike.
+    // A dry, blocked or exhausted site contributes zero free capacity.
+    float capacity=min(room,.95*h);
+    return float3(sr.x,h,capacity);
+}
+groupshared uint patchKeys[256];groupshared uint3 volumesByLane[256];
+void addVolume(uint k,uint3 v){
+    InterlockedAdd(Budget[k].x,v.x);InterlockedAdd(Budget[k].y,v.y);InterlockedAdd(Budget[k].z,v.z);
+}
+[numthreads(256,1,1)]
+void Measure(uint id:SV_DispatchThreadID,uint lane:SV_GroupIndex){
+    id+=StartNode;
+    uint key=0xffffffffu;uint3 q=0;
+    if(id<Count){
+        key=Samples.Load(id*120+84);
+        float area=asfloat(Samples.Load(id*120+80));
+        q=(uint3)round(min(volumes(id),2)*area*1e9);
+    }
+    patchKeys[lane]=key;volumesByLane[lane]=q;
+    GroupMemoryBarrierWithGroupSync();
+    // All lanes take the same branch. Most spatial batches share a single
+    // component, so one atomic triplet replaces up to 256 contending updates.
+    if(lane==0){
+        for(uint j=1;j<256;j++)if(patchKeys[j]!=key){patchKeys[0]=0xffffffffu;break;}
+    }
+    GroupMemoryBarrierWithGroupSync();
+    bool uniformPatch=patchKeys[0]!=0xffffffffu;
+    [unroll]for(uint span=128;span>0;span>>=1){
+        if(uniformPatch&&lane<span)volumesByLane[lane]+=volumesByLane[lane+span];
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if(uniformPatch&&lane==0)addVolume(key,volumesByLane[0]);
+    if(!uniformPatch&&id<Count)addVolume(key,q);
+}
+float3 liftedPoint(uint id,float targetY,float freeWeight){
+    float3 p=asfloat(Samples.Load3(id*120));
+    float3 normal=asfloat(Samples.Load3(id*120+16));float rise=max(0,targetY-p.y);
+    // The vertical depth of a layer on a turning lip has little separation
+    // from the side wall. Give its supported shoulder finite outward thickness,
+    // bounded by both its own depth and a local 18 mm cohesive reach.
+    float want=.21*(1-smoothstep(.02,.62,normal.y));
+    float lateral=min(.018*(1-exp(-rise/.045)),max(0,want-normal.y)*rise/max(.1,1-normal.y*normal.y));
+    float3 lift=float3(normal.x*lateral,rise,normal.z*lateral);
+    // A vertical extrusion of a steep contact slides its vertices along the
+    // stone, often through the next curl. Remove the tangential slide while
+    // retaining exactly the same first-order volume (normal projection).
+    float3 normalLift=normal*max(0,dot(lift,normal));
+    float lateralRoom=max(0,.018-length(lift.xz));
+    float fraction=min(1.,lateralRoom/max(1e-7,length(normalLift.xz-lift.xz)));
+    float turn=(1-smoothstep(.25,.72,normal.y))*fraction;
+    return p+lerp(lerp(lift,normalLift,turn),float3(0,rise,0),freeWeight);
+}
+[numthreads(256,1,1)]
+void Restore(uint id:SV_DispatchThreadID){
+    id+=StartNode;
+    if(id>=Count)return;
+    float3 v=volumes(id);
+    float3 totals=(float3)Budget[Samples.Load(id*120+84)].xyz;
+    float deficit=totals.x-totals.y;
+    float added=deficit>0 ? saturate(deficit/max(1.,totals.z))*v.z : -saturate(-deficit/max(1.,totals.y))*v.y;
+    float3 p=asfloat(Samples.Load3(id*120));
+    float localRoom=asfloat(Vertex.Load(id*32+12));
+    float ordinary=InHeight[id]+added;
+    float freeWeight=0;float3 freeNormal=float3(0,1,0);
+    if(hasFreeSurface(id)){
+        float ownDepth=stockRoom(id).x;
+        FreeCap cap=freeCap(id,p,ordinary,ownDepth);
+        freeWeight=cap.blend;freeNormal=cap.normal;
+        ordinary=lerp(ordinary,cap.top,cap.blend);
+    }else ordinary=lapTop(id,p,ordinary,localRoom);
+    // After restoring the continuous crown, limit the carved front
+    // using the measured support run, leaving the porous film at its shoulder.
+    uint trimmed=(Sills.Load((id>>2)*4)>>((id&3)*8))&255u;
+    if(trimmed<255){
+        float w=trimmed/255.;
+        float frost=min(max(ordinary-p.y,0),.00008)*w;
+        ordinary=lerp(p.y+frost,ordinary,w*w*(3-2*w));
+        freeWeight*=w;
+    }
+    OutHeight[id]=ordinary;
+    Vertex.Store3(id*32,asuint(liftedPoint(id,ordinary,freeWeight)));
+    Vertex.Store3(id*32+12,asuint(freeNormal));
+    Vertex.Store(id*32+24,asuint(freeWeight));
+}
+[numthreads(256,1,1)]
+void SmoothNormals(uint id:SV_DispatchThreadID){
+    id+=StartNode;
+    if(id>=Count)return;
+    uint4 k=Samples.Load4(id*120+64);
+    float3 x=asfloat(Vertex.Load3(k.x*32))-asfloat(Vertex.Load3(k.y*32));
+    float3 z=asfloat(Vertex.Load3(k.z*32))-asfloat(Vertex.Load3(k.w*32));
+    float3 base=asfloat(Samples.Load3(id*120+16));
+    float3 n=cross(z,x);
+    if(dot(n,base)<0)n=-n;
+    float mag=dot(n,n);
+    n=mag>1e-19 ? normalize(n):base;
+    float3 samplePoint=asfloat(Samples.Load3(id*120));
+    float y=InHeight[id],solid=samplePoint.y;
+    if(hasFreeSurface(id)){
+        float4 cap=asfloat(Vertex.Load4(id*32+12));
+        n=normalize(lerp(n,cap.xyz,cap.w));
+    }else n=sharedSnowNormal(id,samplePoint,y,n);
+    float3 formed=asfloat(Vertex.Load3(id*32)), substrate=asfloat(Samples.Load3(id*120));
+    // Volume integration needs vertical displacement; optical coverage needs
+    // thickness normal to the contact. Encode both in the same two channels.
+    float rise=max(0,y-solid);
+    float normalFraction=saturate(dot(formed-substrate,base)/max(1e-7,rise));
+    Vertex.Store(id*32+24,asuint(-1-normalFraction));
+    Vertex.Store3(id*32+12,asuint(n));
+    Vertex.Store(id*32+28,asuint(max(0,y-solid)));
+}
+[numthreads(1,1,1)]
+void ClearFaces(uint id:SV_DispatchThreadID){
+    Args[0]=0;Args[1]=1;Args[2]=0;Args[3]=0;Args[4]=0;
+}
+groupshared uint bits[8], prefix[8], begin;
+[numthreads(256,1,1)]
+void SelectFaces(uint i:SV_DispatchThreadID,uint lane:SV_GroupIndex){
+    i+=StartNode;
+    if(lane<8)bits[lane]=0;
+    GroupMemoryBarrierWithGroupSync();
+    bool keep=false;uint3 tri=0;
+    if(i<FaceCount){
+        tri=SourceFaces.Load3(i*12);
+        float h=max(asfloat(Vertex.Load(32*tri.x+28)),
+                max(asfloat(Vertex.Load(32*tri.y+28)),asfloat(Vertex.Load(32*tri.z+28))));
+        keep=h>=SnowContactCullDepth;
+        if(keep){
+            float3 a=asfloat(Samples.Load3(120*tri.x)),b=asfloat(Samples.Load3(120*tri.y)),c=asfloat(Samples.Load3(120*tri.z));
+            float3 normal=cross(b-a,c-a);
+            float3 da=asfloat(Vertex.Load3(32*tri.x))-a,db=asfloat(Vertex.Load3(32*tri.y))-b,dc=asfloat(Vertex.Load3(32*tri.z))-c;
+            // A surface only draws on the air side of its own physical triangle.
+            keep=dot(da+db+dc,normal)>1e-6*length(normal);
+        }
+        if(keep&&Limited!=0){
+            uint owners=ViewBits14(Samples.Load(120*tri.x+32))|ViewBits14(Samples.Load(120*tri.y+32))|ViewBits14(Samples.Load(120*tri.z+32));
+            keep=owners!=0;
+        }
+        if(keep)InterlockedOr(bits[lane>>5],1u<<(lane&31));
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(lane==0){
+        uint total=0;
+        [unroll]for(uint j=0;j<8;j++){prefix[j]=total;total+=countbits(bits[j]);}
+        if(total>0)InterlockedAdd(Args[0],total*3,begin);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(keep){
+        uint offset=prefix[lane>>5]+countbits(bits[lane>>5]&((1u<<(lane&31))-1u));
+        VisibleFaces.Store3((begin+3*offset)*4,tri);
+    }
+}
+
+#pragma kernel ShadeContactNormals
+ByteAddressBuffer SourceNormalRotations;
+
+// Only the material contact layer sees the underlying authored curvature.
+// The snow geometry and its winding have already been finalized.
+[numthreads(256,1,1)]
+void ShadeContactNormals(uint lane:SV_DispatchThreadID){
+    uint id=StartNode+lane;
+    if(id>=Count)return;
+    uint packed=SourceNormalRotations.Load(id*4);
+    if(packed==0)return;
+    uint at=id*32;
+    float2 cover=asfloat(Vertex.Load2(at+24));
+    float optical=cover.y*(cover.x<0?saturate(-1.-cover.x):1.);
+    float contact=1.-smoothstep(.0055,.010,optical);
+    if(contact<=0.)return;
+    int3 bits=int3(packed<<22,packed<<12,packed<<2)>>22;
+    float3 q=(float3(bits)/511.)*contact;
+    float3 n=asfloat(Vertex.Load3(at+12));
+    float w=sqrt(saturate(1.-dot(q,q)));
+    Vertex.Store3(at+12,asuint(normalize(n+2.*cross(q,cross(q,n)+w*n))));
+    if(optical<=SnowContactCullDepth || cover.y<=0.)return;
+    float3 base=asfloat(Samples.Load3(id*120+16));
+    float3 bent=normalize(base+2.*cross(q,cross(q,base)+w*base));
+    if(base.y<=0. || bent.y<=0.)return;
+    float error=abs(optical-cover.y*base.y);
+    // Bound rounding from subtracting world-space positions and projecting a small displacement.
+    float3 origin=abs(asfloat(Samples.Load3(id*120)));
+    float tolerance=max(1.e-8,2.*1.19209290e-7*dot(origin,abs(base)));
+    float measured=1.-smoothstep(tolerance,2.*tolerance,error);
+    if(measured<=0.)return;
+    float ratio=bent.y/base.y;
+    float target=min(cover.y,optical*ratio);
+    float adjusted=lerp(optical,target,measured);
+    Vertex.Store(at+24,asuint(-1.-saturate(adjusted/max(1.e-7,cover.y))));
+}

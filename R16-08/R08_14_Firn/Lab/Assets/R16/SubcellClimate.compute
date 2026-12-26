@@ -1,0 +1,62 @@
+// R16 EXPERIMENT: standalone local stock solver. NOT bound to MeshCatchment yet.
+// Dispatch Proposal -> Budget -> Commit -> Deposit, then swap Current and Next.
+// Every buffer is disjoint; no in-place stock updates or global atomic sums.
+#include "SubcellStockMath.hlsl"
+#pragma kernel Proposal
+#pragma kernel Budget
+#pragma kernel Commit
+#pragma kernel Deposit
+struct StockSupport { float area; float bed; float cap; float bond; };
+struct StockEdge { uint a; uint b; float distance; float exchangeArea; float2 axis; };
+StructuredBuffer<StockSupport> Supports;
+StructuredBuffer<StockEdge> Edges;
+StructuredBuffer<uint> RowOffsets;  // N+1 CSR offsets
+StructuredBuffer<uint> RowEdges;    // each edge appears at each endpoint exactly once
+StructuredBuffer<float> Current; // volume, not depth
+StructuredBuffer<float> CatchArea; // incoming projected aperture allocated to each fixed row
+RWStructuredBuffer<float> Requested;
+RWStructuredBuffer<float2> Scales; // outgoing, incoming
+RWStructuredBuffer<float> Transferred;
+RWStructuredBuffer<float> Next;
+RWStructuredBuffer<float4> Ledger; // incident, overflow, signed transport, signed stock change
+uint N, E;
+float2 Wind;
+float Flux;
+[numthreads(128,1,1)]
+void Proposal(uint e:SV_DispatchThreadID){
+    if(e>=E)return;
+    StockEdge k=Edges[e]; StockSupport a=Supports[k.a],b=Supports[k.b];
+    Requested[e]=scRequest(Current[k.a],Current[k.b],a.area,b.area,a.bed,b.bed,k.distance,k.exchangeArea,dot(Wind,k.axis));
+}
+[numthreads(128,1,1)]
+void Budget(uint i:SV_DispatchThreadID){
+    if(i>=N)return;
+    float outgoing=0.0f,incoming=0.0f;
+    for(uint p=RowOffsets[i];p<RowOffsets[i+1];p++){
+        uint e=RowEdges[p];float q=Edges[e].a==i?Requested[e]:-Requested[e];
+        outgoing+=max(0.0f,q);incoming+=max(0.0f,-q);
+    }
+    StockSupport s=Supports[i];
+    Scales[i]=float2(scOutScale(Current[i],s.area,s.bond,outgoing),scInScale(Current[i],s.area,s.cap,incoming));
+}
+[numthreads(128,1,1)]
+void Commit(uint i:SV_DispatchThreadID){
+    if(i>=N)return;
+    float volume=Current[i];
+    for(uint p=RowOffsets[i];p<RowOffsets[i+1];p++){
+        uint e=RowEdges[p];StockEdge k=Edges[e];float2 a=Scales[k.a],b=Scales[k.b];
+        float q=scAcceptedEdge(Requested[e],a.x,a.y,b.x,b.y);
+        volume+=k.a==i?-q:q;
+    }
+    Transferred[i]=volume;
+}
+[numthreads(128,1,1)]
+void Deposit(uint i:SV_DispatchThreadID){
+    if(i>=N)return;
+    StockSupport s=Supports[i];float before=Transferred[i];
+    float incident=max(0.0f,Flux)*CatchArea[i];
+    float accepted=scDeposition(before,s.area,s.cap,incident);
+    // Do not silently clamp a broken transport step; ledger and host QA must detect it.
+    Next[i]=before+accepted;
+    Ledger[i]=float4(incident,incident-accepted,before-Current[i],Next[i]-Current[i]);
+}

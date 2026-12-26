@@ -1,0 +1,407 @@
+#pragma kernel Clear
+#pragma kernel Collar
+#pragma kernel Join
+#pragma kernel SmoothArcs
+#pragma kernel Fair
+#pragma kernel Publish
+#pragma kernel Tangents
+#pragma kernel Roof
+#pragma kernel Select
+#include "SnowCoverage.hlsl"
+#include "SampleStock14.hlsl"
+ByteAddressBuffer Rings,Faces,RoofIds,Quads,Bed,MainVertices;
+StructuredBuffer<float2> Stock;
+#include "ViewMask14.hlsl"
+RWByteAddressBuffer Vertex,Indices;
+RWStructuredBuffer<float> RawDepth,ArcDepth;
+RWBuffer<uint> Args;
+uint RingCount,RoofCount,FaceCount,QuadCount,PhotoMask,Limited;
+float Blend,FilmDepth;
+[numthreads(1,1,1)]
+void Clear(uint i:SV_DispatchThreadID){
+    Args[0]=0;Args[1]=1;Args[2]=0;Args[3]=0;Args[4]=0;
+    Args[5]=0;Args[6]=1;Args[7]=3*FaceCount+6*QuadCount;Args[8]=0;Args[9]=0;
+}
+float depth(uint id){float2 s=Stock[id];return max(0,lerp(s.y,s.x,Blend));}
+void storeV(uint id,float3 p,float3 n,float edge,float h){
+    uint a=id*32;
+    Vertex.Store3(a,asuint(p));Vertex.Store3(a+12,asuint(n));Vertex.Store2(a+24,asuint(float2(edge,h)));
+}
+[numthreads(128,1,1)]
+void Collar(uint i:SV_DispatchThreadID){
+    if(i>=RingCount)return;
+    uint a=i*80;
+    float h=0;
+    [unroll]for(uint j=0;j<4;j++){
+        uint2 ids=Rings.Load2(a+16+j*8);
+        uint w=Rings.Load(a+48+j*4);
+        float2 center=asfloat(Rings.Load3(a)).xz;
+        float2 dx=center-asfloat(Bed.Load3(ids.x*44)).xz;
+        float2 dz=center-asfloat(Bed.Load3(ids.y*44)).xz;
+        h+=receiverDepth(ids.x,dx,Stock[ids.x],Blend)*f16tof32(w&65535)
+           +receiverDepth(ids.y,dz,Stock[ids.y],Blend)*f16tof32(w>>16);
+    }
+    RawDepth[i]=h;
+}
+// Evaluate the circular kernel once per sample. All radial and shared
+// contact reads below use the same normalized result, including at the seam.
+[numthreads(128,1,1)]
+void SmoothArcs(uint i:SV_DispatchThreadID){
+    if(i>=RingCount)return;
+    uint row=i/168u*168u,angle=i-row;
+    uint ring=(i/168u)%53u;
+    float sum=0,w=0;
+    // A fixed angular width is more than twice as wide at a square
+    // corner. Integrate in metres and follow the deck at the outer tie.
+    float3 origin=asfloat(Rings.Load3(i*80));
+    float sigma=ring<29u?.033:lerp(.036,.024,smoothstep(35.,52.,float(ring)));
+    [unroll]for(int j=-7;j<=7;j++){
+        uint k=row+(angle+uint(168+j))%168;
+        float3 delta=asfloat(Rings.Load3(k*80))-origin;
+        float kernel=exp2(-.721348*dot(delta,delta)/(sigma*sigma));
+        w+=kernel;sum+=RawDepth[k]*kernel;
+    }
+    ArcDepth[i]=sum/w;
+}
+float grain(float2 p){
+    float2 q=floor(p),u=frac(p);
+    u=u*u*(3-2*u);
+    float4 h=frac((q.x+float4(0,1,0,1))*.1031+(q.y+float4(0,0,1,1))*.13787);
+    h*=h+33.33;h=frac(h*(h+h));
+    return lerp(lerp(h.x,h.y,u.x),lerp(h.z,h.w,u.x),u.y)-.5;
+}
+float2 constraintAt(uint upper,float3 p){
+    uint under=upper+168;
+    float3 shoulder=asfloat(Rings.Load3(upper*80));
+    float lower=asfloat(Rings.Load(under*80+4));
+    float packed=ArcDepth[under];
+    float slope=clamp(packed-ArcDepth[under+2*168],-.008,.009);
+    float excess=lower+packed+.36*max(0,slope)-shoulder.y;
+    float excessTop=ArcDepth[upper];
+    // Taper into the upper shoulder only after the lower bank is high
+    // enough. Both copies of the shared edge get the same world height.
+    float contact=shoulder.y+max(0,excess)+
+        clamp(excessTop-excess,-.017,.017)*smoothstep(0,.042,excess)*.45;
+    float reach=min(.133,.025+1.05*max(0,excess));
+    float w=(1-smoothstep(0,reach,length(shoulder.xz-p.xz)))*step(0,excess);
+    return float2(contact,w);
+}
+[numthreads(128,1,1)]
+void Join(uint i:SV_DispatchThreadID){
+    if(i>=RingCount)return;
+    // Format v3 repeats 29,16,8 rows of 24*7 points on each real plinth.
+    uint row=(i/168u)%53u;
+    float4 seat=asfloat(Rings.Load4(i*80));
+    float h=ArcDepth[i];
+    uint first=row<=28u?0u:(row<=44u?29u:45u);
+    uint last=row<=28u?28u:(row<=44u?44u:52u);
+    uint left=i-168u*min(row-first,3u),right=i+168u*min(last-row,3u);
+    float h0=ArcDepth[left],h1=ArcDepth[right];
+    float smoothH=.44*h+.28*(h0+h1);
+    float profile=.28*(asfloat(Rings.Load(left*80+4))+asfloat(Rings.Load(right*80+4))-2*seat.y);
+    h=max(0,smoothH+clamp(profile,-.18*smoothH,.18*smoothH));
+    // A drift wraps around the post along the local tangent. Keep its
+    // edge pinned at the measured collar on each layer.
+    // A broad lobe follows the asymmetric stock already deposited on
+    // the outer bed. The seed includes the true post centre, not a row ID.
+    uint ringBase=i-i%168u;
+    uint angle=i%168u;
+    float2 opposite=asfloat(Rings.Load3((ringBase+(angle+84u)%168u)*80)).xz;
+    float2 origin=(seat.xz+opposite)*.5;
+    float2 spoke=seat.xz-origin;
+    uint deckRing=ringBase+(52u-row)*168u;
+    float lee=ArcDepth[deckRing+angle]-ArcDepth[deckRing+(angle+84u)%168u];
+    // The opposite sides share a cross-section. Derive the direction
+    // from the deposited field so pausing or turning the wind cannot
+    // rotate a pre-existing drift around the shaft.
+    float2 g=0;
+    [unroll]for(uint s=0;s<6;s++){
+        uint id=deckRing+14u*s;
+        float2 axis=asfloat(Rings.Load3(id*80)).xz-origin;
+        float contrast=ArcDepth[id]-ArcDepth[id+84u];
+        g+=contrast*axis/max(.001,length(axis));
+    }
+    float2 bearing=g+float2(.008,.002);
+    float2 driftAxis=dot(bearing,bearing)>1.e-10?normalize(bearing):float2(1.,0.);
+    // Paired samples have the same tributary area. Transfer only
+    // from an occupied opposite sector. Smooth the angular estimate
+    // before applying equal and opposite displacements at each pair.
+    float opposed=ArcDepth[ringBase+(angle+84u)%168u];
+    float leeMean=.5*lee+.25*(ArcDepth[deckRing+(angle+8u)%168u]
+        +ArcDepth[deckRing+(angle+160u)%168u]-ArcDepth[deckRing+(angle+92u)%168u]
+        -ArcDepth[deckRing+(angle+76u)%168u]);
+    float pairLoad=min(ArcDepth[i],opposed);
+    float shift=tanh(leeMean*17.)*min(.032,.28*pairLoad);
+    h=max(0.,h+shift*(1.-smoothstep(27.,48.,float(row))));
+    float2 uv=float2(dot(spoke,driftAxis),dot(spoke,float2(-driftAxis.y,driftAxis.x)))+origin;
+    float bank=grain(uv*float2(2.2,3.8));
+    float ridge=clamp(.65*tanh(lee*13.)+bank+.56*grain(uv*float2(6.7,9.1)+bank*.55),-1.,1.);
+    float ripples=grain(uv*float2(12.,18.)+float2(.33,-.74));
+    // Sample one continuous wind field at a fixed shoulder radius.
+    // The azimuth of a scour line must not change as it crosses a bevel.
+    float2 shoulderAxis=spoke/max(.001,length(spoke));
+    float2 course=origin+.225*float2(dot(shoulderAxis,driftAxis),
+        dot(shoulderAxis,float2(-driftAxis.y,driftAxis.x)));
+    float tongue=.72*tanh(lee*10.)+grain(course*float2(2.2,3.8))
+        +.36*grain(course*float2(5.3,6.1)+.14);
+    float exposure=1.-smoothstep(-.63,.37,tongue+.19*ripples);
+    // A sheltered shoulder holds a soft lip. In a scour sector the
+    // exposed stone can extend part-way up the sloping shoulder.
+    float steep=smoothstep(.011,.043,h);
+    // Angle at the real shaft centre is identical on each radial row.
+    // The lee-side tongue can therefore cross the shoulder without
+    // alternating between successive rings. Fade as the seat fills.
+    float2 normal=shoulderAxis;
+    float wedge=dot(normal,driftAxis);
+    float azimuth=grain(origin*3.1+normal*1.25);
+    float scourSide=smoothstep(-.78,.74,-wedge*.53-.27*tongue+.51*azimuth-.32*tanh(lee*16.));
+    float retreat=min(.048,h*1.17)*exposure;
+    if(row<=28u){
+        // The small shoulder is easily scoured where the deck is starved.
+        // Cut back high on the sloping stone only in those angular sectors.
+        float down=ArcDepth[deckRing+angle];
+        float scour=(1.-smoothstep(.028,.115,down))*(1.-smoothstep(.056,.118,h));
+        retreat+=scour*(.013+.023*exposure+.010*ripples);
+        float release=1.-smoothstep(.087,.17,down);
+        retreat=lerp(retreat,retreat*(.63+.34*scourSide)+.035*scourSide,release);
+        retreat=min(.120,retreat);
+    }
+    float reach=min(.076,max(.001,(1.06-.22*tongue)*h+.001));
+    float t=saturate((seat.w-retreat)/reach);
+    // A finite derivative on wind-scoured stone lets the free boundary
+    // cut a triangle at the retreat radius instead of snapping to a ring.
+    float windCut=row<29u?smoothstep(.002,.016,retreat):0.;
+    float roll=row>=45u?1.:lerp(sqrt(t*(2.-t)),t*(2.-t),windCut);
+    float load=1.-smoothstep(41.,51.,float(row));
+    // Limit reliefless vertical scaling on deep drift shoulders. Use
+    // relief in metres so a 25 cm deposit does not amplify the same
+    // short ripple tenfold compared to a shallow patch.
+    float loft=steep*(clamp(.47*ridge,-.36,.24)*min(1.,.092/max(.001,h))
+                    +.21*ripples*min(1.,.047/max(.001,h)));
+    float drift=clamp(.094-.23*scourSide+.11*azimuth,-.29,.21)*min(1.,.105/max(.001,h));
+    float y=seat.y+h*roll*(1.+load*(loft+steep*drift*(1.-smoothstep(20.,40.,float(row)))));
+    if(row<=28u){
+        float2 rim=constraintAt(i+(28u-row)*168u,seat.xyz);
+        y=lerp(y,rim.x,rim.y);
+    }else if(row<45u){
+        // The circular and square boundaries can both be buried. Do not
+        // change ownership abruptly half way across the stone.
+        float2 inner=constraintAt(i-(row-28u)*168u,seat.xyz);
+        float2 outer=constraintAt(i+(44u-row)*168u,seat.xyz);
+        float u=float(row-29u)/15.;
+        float wi=inner.y*(1-smoothstep(.46,1.,u));
+        float wo=outer.y*smoothstep(0.,.54,u);
+        float both=wi*wo;
+        y=lerp(y,inner.x,wi)*(1-wo)+outer.x*wo+(inner.x-outer.x)*both*(1-u);
+    }else{
+        float2 rim=constraintAt(i-(row-44u)*168u,seat.xyz);
+        y=lerp(y,rim.x,rim.y);
+    }
+    // The last eight samples are an overlap with the continuous deck.
+    // Embed their tail below it instead of leaving a narrow raised rim.
+    if(row>=45u){
+        float t=saturate(float(row-45u)/7.);
+        float deck=seat.y+ArcDepth[i];
+        y=lerp(y,deck,t);
+    }
+    float d=max(y-seat.y,0);
+    // Fine variable packing on the rounded stone. Fade at shared joins
+    // to keep both copies of a submerged step in exactly the same place.
+    float2 lateral=float2(uv.x+.31*bank,uv.y+.11*bank);
+    float fine=grain(lateral*float2(11.,16.))+.4*grain(uv*float2(24.,30.));
+    float secure=smoothstep(0.,.019,d);
+    float edgeDist=min(float(row-first),float(last-row));
+    float interior=smoothstep(0.,4.,edgeDist);
+    float loose=lerp(.52,1.,smoothstep(.007,.041,h));
+    float amount=loose*(min(.019,.22*d)*ridge+min(.014,.25*d)*fine);
+    d=max(0.,d+secure*interior*amount);
+    // Continue a submerged drift over the true square corners without
+    // tracing their right angles. Fit in metres, not along vertex numbers.
+    uint topId=i-168u*row+168u*9u;
+    uint apronId=i-168u*row+168u*45u;
+    uint tailId=deckRing+angle;
+    float3 shoulder=asfloat(Rings.Load3(topId*80));
+    float3 outboard=asfloat(Rings.Load3(tailId*80));
+    float coverA=ArcDepth[apronId];
+    float coverB=ArcDepth[tailId];
+    float r=length(spoke),r0=length(shoulder.xz-origin),r1=length(outboard.xz-origin);
+    float u=saturate((r-r0)/max(.001,r1-r0));
+    float fade=smoothstep(.133,.233,coverA)*smoothstep(.064,.139,coverB);
+    fade*=smoothstep(.025,.079,ArcDepth[topId])*smoothstep(.0,.30,u);
+    float tangent=lerp(shoulder.y+ArcDepth[topId],outboard.y+coverB,u);
+    float rolloff=(1.-u)*u*(.023+.042*bank+.020*ripples);
+    float present=seat.y+d;
+    float pack=clamp(tangent+rolloff-present,-min(.102,.81*d),min(.118,.61*coverA));
+    present+=fade*pack;
+    // Duplicate the deck's world-space wind relief right through the join.
+    float2 frame=float2(.89*seat.x+.46*seat.z,.89*seat.z-.46*seat.x);
+    float crust=grain(frame*float2(2.7,6.1))+.41*grain(frame*float2(8,12));
+    float swale=grain(frame*float2(.92,1.9))+.46*grain(frame*float2(1.63,3.8));
+    float skin=min(.008,.16*coverA)*crust+min(.027,.29*coverA)*swale;
+    present+=smoothstep(.28,.92,u)*smoothstep(.012,.075,d)*skin;
+    if(row>=45u)present-=smoothstep(48.,52.,float(row))*min(.017,.41*h);
+    d=max(0.,present-seat.y);
+    float cut=windCut*min(.020,max(0.,retreat-seat.w)*2.*h/max(.001,reach));
+    float signedDepth=d-cut*(1.-smoothstep(.0,.001,d));
+    storeV(i,seat.xyz+float3(0,d,0),float3(0,1,0),1-saturate(d/max(h,.000001)),signedDepth);
+}
+float3 position(uint id){return asfloat(Vertex.Load3(id*32));}
+// Smooth only the exposed surface on a buried seat. Average in world
+// coordinates so the square's diagonals do not bias the circular shoulders.
+// The paired boundary samples use one centre even when their bases differ.
+[numthreads(128,1,1)]
+void Fair(uint i:SV_DispatchThreadID){
+    if(i>=RingCount)return;
+    uint band=(i/168u)%53u;
+    float3 p=position(i);
+    float base=asfloat(Rings.Load(i*80+4));
+    uint index=i;
+    if(band==29u||band==45u){
+        if(abs(position(i-168).y-p.y)<.00015){index-=168;band--;}
+    }
+    float3 center=position(index);
+    float y0=asfloat(Rings.Load(index*80+4));
+    float loaded=smoothstep(.011,.074,center.y-y0);
+    float sum=0.,scale=0.;
+    uint row=index/168u*168u,angle=index-row;
+    if(loaded>0 && band>1 && band<52){
+        [unroll]for(int k=-3;k<=3;k++){
+            uint arc=row+(angle+uint(168+2*k))%168u;
+            [unroll]for(int j=-1;j<=1;j++){
+                int offset=clamp(int(band)+j*4,0,52)-int(band);
+                uint s=uint(int(arc)+offset*168);
+                float3 d=position(s)-center;
+                float weight=exp2(-dot(d,d)*166.);
+                weight*=1-smoothstep(.048,.094,abs(d.y));
+                sum+=d.y*weight;scale+=weight;
+            }
+        }
+    }
+    float blend=loaded*(1-smoothstep(47.,52.,float(band)));
+    float fair=max(base,center.y+blend*clamp(sum/max(1.,scale),-.022,.022));
+    // Keep the sign until the angular reconstruction is finished. Averaging
+    // clamped heights alone would shift every scour line towards the post.
+    float local=asfloat(Vertex.Load(i*32+28));
+    if(band<27u && abs(local)<.044){
+        float total=0.,weight=0.;
+        [unroll]for(int j=-5;j<=5;j++){
+            uint sampleId=row+(angle+uint(168+j))%168u;
+            float v=asfloat(Vertex.Load(sampleId*32+28));
+            float w=exp2(-.154*float(j*j));
+            total+=w*clamp(v,local-.029,local+.029);weight+=w;
+        }
+        float arc=total/weight;
+        float mix=.72*(1.-smoothstep(.012,.044,abs(local)));
+        // Never start snow on an isolated dry arc. At the circular shaft
+        // the signed intersection remains inside the solid stone.
+        if(local!=0.)fair=lerp(local<0.?base+local:fair,base+arc,mix);
+    }
+    RawDepth[i]=fair;
+}
+[numthreads(128,1,1)]
+void Publish(uint i:SV_DispatchThreadID){
+    if(i>=RingCount)return;
+    float y=RawDepth[i];
+    float base=asfloat(Rings.Load(i*80+4));
+    // The part inside the stone is hidden. Clipping and shading still use
+    // non-negative snow, and neither the donors nor their mass change.
+    float inset=min(0.,asfloat(Vertex.Load(i*32+28)));
+    if(inset<0. && y>=base && y<base+.0001 && (i/168u)%53u>=27u)y=base+inset;
+    Vertex.Store(i*32+4,asuint(y));
+    Vertex.Store(i*32+28,asuint(max(0,y-base)));
+}
+[numthreads(128,1,1)]
+void Tangents(uint i:SV_DispatchThreadID){
+    if(i>=RingCount)return;
+    uint4 links=Rings.Load4(i*80+64);
+    float3 a=position(links.y)-position(links.x);
+    float3 b=position(links.w)-position(links.z);
+    float3 n=cross(a,b);
+    float3 unit=normalize(n+float3(0,1.e-12,0));
+    // When the square seat is submerged take the derivative across the
+    // shelf/deck overlap instead of the bevel's short vertical tangent.
+    uint band=(i/168u)%53u;
+    if(band>=39u && band<=52u){
+        uint shoulder=uint(int(i)+(44-int(band))*168);
+        uint deck=shoulder+168;
+        float contact=1-smoothstep(.0001,.004,abs(position(shoulder).y-position(deck).y));
+        float3 across=position(shoulder+7*168)-position(shoulder-4*168);
+        float3 avg=normalize(cross(a,across)+float3(0,1.e-12,0));
+        float influence=smoothstep(39.,44.,float(band));
+        unit=normalize(lerp(unit,avg,contact*.91*influence));
+    }
+    Vertex.Store3(i*32+12,asuint(unit));
+}
+[numthreads(128,1,1)]
+void Roof(uint i:SV_DispatchThreadID){
+    if(i>=RoofCount)return;
+    uint k=RoofIds.Load(4*i);
+    if(Limited && !ViewBits14(k))return;
+    float3 p=asfloat(MainVertices.Load3(k*32));
+    float3 normal=asfloat(MainVertices.Load3(k*32+12));
+    float baseY=asfloat(Bed.Load(k*44+4));
+    float stock=depth(k);
+    float d=min(stock,max(0,p.y-baseY));
+    // At a buried lap the ordinary mesh rolls over a free edge. A quad
+    // passing the five support samples may retain its inset stock instead.
+    d=max(d,stock*.69);
+    p.y=max(p.y,baseY+d);
+    // Keep a small inset below the optical surface to avoid co-planar overlap.
+    float inset=min(.00030,d*.08);
+    p.y-=inset;
+    storeV(i+RingCount,p,normal,0,d-inset);
+}
+float cover(uint i){return asfloat(Vertex.Load(i*32+28));}
+bool choose(uint i,out uint4 tri){
+    tri=0;
+    if(i<FaceCount){
+        uint3 t=Faces.Load3(i*12);
+        if(Limited && !ViewBits14(Rings.Load(t.x*80+16)))return false;
+        tri.xyz=t;
+        return max(cover(t.x),max(cover(t.y),cover(t.z)))>=SnowContactCullDepth;
+    }
+    uint q=i-FaceCount;if(q>=QuadCount)return false;
+    uint mask=Quads.Load(q*24+20);
+    if(mask && !(mask&PhotoMask))return false;
+    uint4 t=Quads.Load4(q*24);
+    if(Limited){
+        uint include=ViewBits14(RoofIds.Load(t.x*4))&ViewBits14(RoofIds.Load(t.y*4))&ViewBits14(RoofIds.Load(t.z*4))&ViewBits14(RoofIds.Load(t.w*4));
+        if(!include)return false;
+    }
+    t+=RingCount;
+    float sill=asfloat(Quads.Load(q*24+16));
+    float low=min(min(cover(t.x),cover(t.y)),min(cover(t.z),cover(t.w)));
+    tri=t;
+    return low>=sill+.00035;
+}
+groupshared uint blockCount[2],blockStart[2];
+[numthreads(128,1,1)]
+void Select(uint i:SV_DispatchThreadID,uint lane:SV_GroupIndex){
+    if(lane<2)blockCount[lane]=0;
+    GroupMemoryBarrierWithGroupSync();
+    uint4 t;bool keep=choose(i,t);
+    uint local=0,bin=0;
+    if(keep){
+        float low=min(cover(t.x),min(cover(t.y),cover(t.z)));
+        if(i>=FaceCount)low=min(low,cover(t.w));
+        bin=low>FilmDepth?1u:0u;
+        InterlockedAdd(blockCount[bin],i<FaceCount?3u:6u,local);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(lane<2){
+        uint size=blockCount[lane];
+        if(size){
+            uint head;InterlockedAdd(Args[lane*5],size,head);
+            if(lane==1){
+                head=3*FaceCount+6*QuadCount-size-head;
+                InterlockedMin(Args[7],head);
+            }
+            blockStart[lane]=head;
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(!keep)return;
+    uint offset=blockStart[bin]+local;
+    Indices.Store3(offset*4,t.xyz);
+    if(i>=FaceCount)Indices.Store3(offset*4+12,t.zyw);
+}

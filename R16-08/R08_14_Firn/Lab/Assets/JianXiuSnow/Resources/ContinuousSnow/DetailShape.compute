@@ -1,0 +1,145 @@
+// Exact source-face fragments for stocks too small to own a regular heightfield face.
+#include "SnowCoverage.hlsl"
+#pragma kernel ClearArgs
+#pragma kernel ClearDraw
+#pragma kernel SelectDetails
+#pragma kernel SizeWork
+#pragma kernel FormDetails
+ByteAddressBuffer MicroFaces;
+// Optional, authenticated join map: 32-corner pages, sparse interpolation references, donor knots.
+ByteAddressBuffer JointData;
+uint UseJoints, JointRefsOffset, JointKnotsOffset;
+StructuredBuffer<float2> Stock;
+#include "ViewMask14.hlsl"
+RWByteAddressBuffer Vertices;
+RWBuffer<uint> Args;
+RWBuffer<uint> Ranges;
+float FilmDepth;
+RWBuffer<uint> DispatchArgs;
+RWStructuredBuffer<uint> Active;
+uint FaceCount, Limited, PhotoMask;
+float Blend;
+
+[numthreads(1,1,1)]
+void ClearArgs(uint id:SV_DispatchThreadID){
+    Args[0]=0;Args[1]=1;Args[2]=0;Args[3]=0;Args[4]=0;
+}
+[numthreads(1,1,1)]
+void ClearDraw(uint id:SV_DispatchThreadID){
+    Ranges[0]=0;Ranges[1]=1;Ranges[2]=0;Ranges[3]=0;Ranges[4]=0;
+    Ranges[5]=0;Ranges[6]=1;Ranges[7]=3*FaceCount;Ranges[8]=0;Ranges[9]=0;
+}
+
+float localCover(float run,float depth){
+    const float roll=.00055;
+    float effective=max(0,run-roll*(1-exp(-run/roll)));
+    return depth*(1-exp(-.85*effective/max(depth,.000001)));
+}
+
+// The common section belongs to every touching receiver. If one is dry, its endpoint
+// remains on the substrate. This display reconstruction never modifies their stocks.
+float knotCover(uint id){
+    uint at=JointKnotsOffset+20*id;
+    uint4 owners=JointData.Load4(at);
+    // Interpolate each donor before taking its minimum during a weather transition.
+    float depth=min(lerp(Stock[owners.x].y,Stock[owners.x].x,Blend),
+                    lerp(Stock[owners.y].y,Stock[owners.y].x,Blend));
+    depth=min(depth,min(lerp(Stock[owners.z].y,Stock[owners.z].x,Blend),
+                        lerp(Stock[owners.w].y,Stock[owners.w].x,Blend)));
+    return localCover(asfloat(JointData.Load(at+16)),depth);
+}
+
+float3 shape(uint corner,float4 source, float depth, out float visible){
+    visible=localCover(max(0,source.w),depth);
+    if(UseJoints!=0){
+        uint2 page=JointData.Load2((corner>>5)*8);
+        uint bit=1u<<(corner&31u);
+        if((page.x&bit)!=0){
+            uint index=page.y+countbits(page.x&(bit-1u));
+            uint3 ref=JointData.Load3(JointRefsOffset+index*12);
+            visible=knotCover(ref.x);
+            if(ref.y!=ref.x)visible=lerp(visible,knotCover(ref.y),asfloat(ref.z));
+        }
+    }
+    return source.xyz+float3(0,visible,0);
+}
+
+void vertex(uint id,float3 p,float3 normal,float cover,float stock){
+    // Preserve positions and the simulation in FP32. Only transient
+    // normal, roll and optical depth are packed for the rasterizer.
+    uint addr=id*24;
+    Vertices.Store3(addr,asuint(p));
+    uint3 n=f32tof16(normal);
+    uint edge=f32tof16(1-saturate(cover/max(stock,.000001)));
+    Vertices.Store3(addr+12,uint3(n.x|(n.y<<16),n.z,edge|(f32tof16(cover)<<16)));
+}
+
+groupshared uint bits[8],starts[8],offset;
+[numthreads(256,1,1)]
+void SelectDetails(uint id:SV_DispatchThreadID, uint lane:SV_GroupIndex){
+    if(lane<8)bits[lane]=0;
+    GroupMemoryBarrierWithGroupSync();
+    bool keep=false;
+    uint word=MicroFaces.Load(min(id,FaceCount-1u)*56);
+    if(id<FaceCount && word!=0xffffffffu){
+        uint owner=word;uint zones=owner>>24;owner&=0xffffffu;
+        float2 state=Stock[owner];
+        keep=(zones&PhotoMask)==0 && max(state.x,state.y)>=SnowContactCullDepth && (Limited==0 || ViewBits14(owner)!=0);
+    }
+    if(keep)InterlockedOr(bits[lane>>5],1u<<(lane&31u));
+    GroupMemoryBarrierWithGroupSync();
+    if(lane==0){
+        uint count=0;
+        [unroll]for(uint i=0;i<8;i++){starts[i]=count;count+=countbits(bits[i]);}
+        if(count>0)InterlockedAdd(Args[0],3*count,offset);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(keep){
+        uint pos=starts[lane>>5]+countbits(bits[lane>>5]&((1u<<(lane&31u))-1u));
+        Active[offset/3+pos]=id|((Limited!=0 && ViewBits14(word&0xffffffu)==1u)?0x80000000u:0u);
+    }
+}
+
+[numthreads(1,1,1)]
+void SizeWork(uint id:SV_DispatchThreadID){
+    DispatchArgs[0]=(Args[0]/3+255)/256;DispatchArgs[1]=1;DispatchArgs[2]=1;
+}
+
+groupshared uint sizes[2],bases[2];
+[numthreads(256,1,1)]
+void FormDetails(uint draw:SV_DispatchThreadID,uint lane:SV_GroupIndex){
+    if(lane<2u)sizes[lane]=0;
+    GroupMemoryBarrierWithGroupSync();
+    uint activeCount=Args[0]/3;
+    uint packed=Active[min(draw,activeCount-1u)];
+    uint record=(packed&0x7fffffffu)*56;
+    uint face=MicroFaces.Load(record+52);
+    float2 state=Stock[MicroFaces.Load(record)&0xffffffu];
+    float depth=lerp(state.y,state.x,Blend);
+    float da,db,dc;
+    float3 a=shape(face*3,asfloat(MicroFaces.Load4(record+4)),depth,da);
+    float3 b=shape(face*3+1,asfloat(MicroFaces.Load4(record+20)),depth,db);
+    float3 c=shape(face*3+2,asfloat(MicroFaces.Load4(record+36)),depth,dc);
+    float3 normal=normalize(cross(b-a,c-a)+float3(0,1e-12,0));
+    float hi=max(da,max(db,dc));
+    bool filmOnly=hi<FilmDepth-.00001;
+    // Thin fragments never enter the opaque or shadow passes.
+    bool keep=draw<activeCount && hi>=SnowContactCullDepth && (!filmOnly||(packed&0x80000000u)==0);
+    uint idx=filmOnly?1u:0u,local=0;
+    if(keep)InterlockedAdd(sizes[idx],3,local);
+    GroupMemoryBarrierWithGroupSync();
+    if(lane<2u){
+        uint n=sizes[lane];
+        if(n){
+            uint start;InterlockedAdd(Ranges[lane*5],n,start);
+            if(lane==1u){start=3*FaceCount-start-n;InterlockedMin(Ranges[7],start);}
+            bases[lane]=start;
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(!keep)return;
+    uint first=bases[idx]+local;
+    vertex(first,a,normal,da,depth);
+    vertex(first+1,b,normal,db,depth);
+    vertex(first+2,c,normal,dc,depth);
+}

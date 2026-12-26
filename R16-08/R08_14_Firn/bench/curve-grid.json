@@ -1,0 +1,74 @@
+{
+  "dry": {
+    "active": 0,
+    "columns": 0,
+    "upper": 0,
+    "moving": 0,
+    "motionMetres": 0.0,
+    "layerBytes": 4564424,
+    "savedBytes": 132363496
+  },
+  "first": {
+    "active": 255004,
+    "columns": 254974,
+    "upper": 30,
+    "moving": 93045,
+    "motionMetres": 0.018681444227695465,
+    "layerBytes": 5219704,
+    "savedBytes": 131708216
+  },
+  "steady": {
+    "active": 383978,
+    "columns": 378374,
+    "upper": 5604,
+    "moving": 152242,
+    "motionMetres": 0.01874478906393051,
+    "layerBytes": 5874984,
+    "savedBytes": 131052936
+  },
+  "squall": {
+    "active": 435021,
+    "columns": 403681,
+    "upper": 31340,
+    "moving": 192230,
+    "motionMetres": 0.01890564151108265,
+    "layerBytes": 7841064,
+    "savedBytes": 129086856
+  },
+  "easing": {
+    "active": 436001,
+    "columns": 402983,
+    "upper": 33018,
+    "moving": 186204,
+    "motionMetres": 0.0193634033203125,
+    "layerBytes": 10462504,
+    "savedBytes": 126465416
+  },
+  "deep": {
+    "active": 420994,
+    "columns": 390114,
+    "upper": 30880,
+    "moving": 165787,
+    "motionMetres": 0.019767947494983673,
+    "layerBytes": 10462504,
+    "savedBytes": 126465416
+  },
+  "continued": {
+    "active": 498801,
+    "columns": 412209,
+    "upper": 86592,
+    "moving": 230217,
+    "motionMetres": 0.019188711419701576,
+    "layerBytes": 14394664,
+    "savedBytes": 122533256
+  },
+  "settled": {
+    "active": 480080,
+    "columns": 403138,
+    "upper": 76942,
+    "moving": 192759,
+    "motionMetres": 0.019483109936118126,
+    "layerBytes": 18326824,
+    "savedBytes": 118601096
+  }
+}

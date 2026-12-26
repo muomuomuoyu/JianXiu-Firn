@@ -1,0 +1,7 @@
+peak 3998 free 4095
+MPM_CLOSED first sites=7746300 ticks=8 maxRelative=8.3722365E-012 peakMetres=1.8127665E-002 movedNetM3=1.3338966E-003 changed=7179
+MPM_CLOSED deep sites=7746300 ticks=8 maxRelative=2.0910481E-011 peakMetres=3.2148738E-002 movedNetM3=6.8297795E-002 changed=268003
+MPM_CLOSED settled sites=7746300 ticks=8 maxRelative=2.9954554E-011 peakMetres=5.4319747E-002 movedNetM3=9.7838095E-002 changed=388883
+SNOW_LAYOUT_DIFF first peakMetres=2.0328444E-006 relativeL1=6.1304303E-009 abovePointOneMm=0
+SNOW_LAYOUT_DIFF deep peakMetres=5.7818834E-005 relativeL1=1.2912658E-007 abovePointOneMm=0
+SNOW_LAYOUT_DIFF settled peakMetres=1.8563494E-004 relativeL1=7.4394135E-008 abovePointOneMm=2

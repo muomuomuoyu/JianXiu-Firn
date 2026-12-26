@@ -1,0 +1,305 @@
+#pragma kernel Deposit
+#pragma kernel Slip
+#pragma kernel Drum
+#pragma kernel Advance
+#pragma kernel Shape
+#pragma kernel Faces
+#pragma kernel Probe
+#pragma kernel RimShape
+#pragma kernel RimFaces
+#pragma target 5.0
+
+// Structured reads only. The two writable raw buffers belong to a regular HDRP/Lit mesh.
+ByteAddressBuffer Beds,Columns;
+bool columnTag(uint tag){return (tag&0xe0000000u)==0xa0000000u;}
+uint columnAddr(uint tag){return ((tag&0x1fffffffu)>>7)*40;}
+ByteAddressBuffer Corners;
+StructuredBuffer<float> Stock;
+RWStructuredBuffer<float> Depth;
+RWStructuredBuffer<float> Next;
+StructuredBuffer<float> InputDepth;
+ByteAddressBuffer Areas;
+RWByteAddressBuffer Vertices;
+RWByteAddressBuffer Indices;
+uint Count,Offset,Exact;
+float Ease;
+
+uint idOf(uint i){return Beds.Load(i*36+16);}
+float3 baseOf(uint i){return asfloat(Beds.Load3(i*36));}
+float2 basis(float2 d,bool curved){
+    float2 a=saturate(abs(d));
+    if(curved){float2 t=a*sqrt(a);a=t*t*(3-2*t);}
+    return lerp(1-a,a,step(0,d));
+}
+float3 crystal(float x){
+    x=clamp(x,-.5,.5);
+    return float3(.5*(.5-x)*(.5-x),.75-x*x,.5*(.5+x)*(.5+x));
+}
+[numthreads(128,1,1)]
+void Deposit(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    float4 bed=asfloat(Beds.Load4(i*36));
+    uint tag=idOf(i);
+    if((tag&0x80000000u)!=0){
+        if(columnTag(tag)){
+            float value=0;
+            if(Offset!=0&&Exact==0){
+                uint address=columnAddr(tag)+8;
+                [unroll] for(uint d=0;d<8;d++)value+=Stock[Offset*2+36764+d]*asfloat(Columns.Load(address+4*d));
+            }
+            Depth[i]=value;
+            return;
+        }
+        float water=Offset!=0&&Exact==0 ? Stock[Offset*2+36764+(tag&7)] : 0;
+        if((tag&0x40000000u)!=0){
+            water=0;
+            if(Offset!=0&&Exact==0){
+                [unroll] for(uint dir=0;dir<8;dir++)
+                    if((tag&(256u<<dir))!=0)water+=Stock[Offset*2+36764+dir];
+            }
+        }
+        Depth[i]=water*bed.w;
+        return;
+    }
+    uint donor=tag&32767;
+    uint k=donor*12;
+    float2 d=(bed.xz-float2(Stock[k],Stock[k+1]))/.15;
+    float2 uv=basis(d,Stock[k+2]>.5);
+    k+=3+(d.x>=0?1:0)+(d.y>=0?3:0);
+    float a=lerp(Stock[k],Stock[k+1],uv.x);
+    float b=lerp(Stock[k+3],Stock[k+4],uv.x);
+    float target=clamp(lerp(a,b,uv.y),0,bed.w);
+    uint m=donor*12+Offset;
+    if(Exact==0&&Offset>0&&Stock[m+2]>.5){
+        float2 cell=(bed.xz-float2(Stock[m],Stock[m+1]))/.30;
+        float3 u=crystal(cell.x),v=crystal(cell.y);
+        float3 sums;
+        [unroll] for(uint j=0;j<3;j++){
+            uint q=m+3+j*3;
+            sums[j]=dot(u,float3(Stock[q],Stock[q+1],Stock[q+2]));
+        }
+        target=clamp(dot(v,sums),0,bed.w);
+    }
+    if(Exact==0 && Offset>0 && (tag>>15)>0){
+        // Projected control volumes per eave. Renormalise the footprint at a real
+        // void. A neighbouring floor is never used to fill a missing coefficient.
+        uint cell=(tag>>15)-1;
+        int plane=cell/9191;
+        int2 ij=int2(cell%101,(cell%9191)/101);
+        float2 rel=(bed.xz-float2(-15.15,-13.65))/.30-ij-.5;
+        float3 wx=crystal(rel.x),wy=crystal(rel.y);
+        float sum=0,total=0;
+        [unroll] for(int j=0;j<3;j++) [unroll] for(int l=0;l<3;l++){
+            int2 uv0=ij+int2(l-1,j-1);
+            int id=plane*9191+uv0.x+uv0.y*101;
+            float h=Stock[Offset*2+id];
+            if(h<0)continue;
+            float share=wx[l]*wy[j];sum+=share*h;total+=share;
+        }
+        if(total>0)target=clamp(sum/total,0,bed.w);
+    }
+    Depth[i]=target;
+}
+// v4 wetness .44 -> angle of repose 34.72 degrees. Pair flux uses horizontal
+// control areas. At most one quarter of available stock/clearance per link.
+// Compare absolute snow elevations, not thickness. Adjacent levels never mix.
+[numthreads(128,1,1)]
+void Slip(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    if((idOf(i)&0x80000000u)!=0){Next[i]=InputDepth[i];return;}
+    float4 p=asfloat(Beds.Load4(i*36));
+    float area=asfloat(Areas.Load(i*4));
+    float h=InputDepth[i],volume=0;
+    uint4 edges=Beds.Load4(i*36+20);
+    [unroll] for(uint k=0;k<4;k++){
+        uint j=edges[k];if(i==j)continue;
+        float4 q=asfloat(Beds.Load4(j*36));
+        float other=asfloat(Areas.Load(j*4)),b=InputDepth[j];
+        float slope=(q.y+b)-(p.y+h);
+        // Deep, connected snowfall bridges corrugations. The initial loose
+        // surface still follows the exposed ridge. Exchange remains reciprocal.
+        float angle=lerp(.693,.19,smoothstep(.018,.105,h+b));
+        // On a single machined stone plane, mobile powder spreads laterally
+        // before it can form sharp heaps at the inventory cell boundaries.
+        if((idOf(i)>>15)==0&&p.y>.02&&abs(q.y-p.y)<.00001)angle=.026;
+        float delta=max(0,abs(slope)-angle*distance(q.xz,p.xz));
+        // Four simultaneous neighbours. Keep the sum of outgoing
+        // coefficients below one, including on uneven projected footprints.
+        float flux=.195*delta*min(area,other);
+        // Bonded first coat stays in place even on the crowns of round tiles.
+        // Both ends evaluate the same donor reserve, preserving pair volume.
+        float coat=(idOf(i)>>15)>0?.006:.001;
+        float allowed=slope>0?min(other*max(0,b-coat),area*(p.w-h)):
+                              min(area*max(0,h-coat),other*(q.w-b));
+        volume+=sign(slope)*min(flux,.245*max(0,allowed));
+    }
+    Next[i]=clamp(h+volume/max(1e-10,area),0,p.w);
+}
+[numthreads(128,1,1)]
+void Advance(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    float goal=InputDepth[i];
+    if(Ease>=1)Depth[i]=goal;else Depth[i]=lerp(Depth[i],goal,Ease);
+}
+float3 topOf(uint i){
+    float3 p=baseOf(i);
+    // Taper to the measured bed at the wet/dry contour. Never offset an occupied sample upward.
+    float h=Depth[i];uint tag=idOf(i);
+    if((tag&0x80000000u)!=0){
+        if(columnTag(tag)){
+            float2 normal=asfloat(Columns.Load2(columnAddr(tag)));
+            return p+float3(normal.x,0,normal.y)*h;
+        }
+        if((tag&0x40000000u)!=0)return p+float3(0,h,0);
+        float a=(tag&7)*.785398163;
+        return p+float3(-cos(a),.31,-sin(a))*h;
+    }
+    p.y+=h;return p;
+}
+[numthreads(128,1,1)]
+void Shape(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    uint4 edge=Beds.Load4(36*i+20);
+    float3 p=topOf(i);
+    float3 dx=topOf(edge.y)-topOf(edge.x),dz=topOf(edge.w)-topOf(edge.z);
+    bool side=(idOf(i)&0x80000000u)!=0;
+    float3 n=side&&(idOf(i)&0x40000000u)==0?cross(dx,dz):cross(dz,dx);
+    n=dot(n,n)>1e-14?normalize(n):float3(0,1,0);
+    if(columnTag(idOf(i))){
+        float2 radial=asfloat(Columns.Load2(columnAddr(idOf(i))));
+        // The angular chart winds opposite to an incoming planar ray.
+        n=normalize(float3(radial.x,clamp(-n.y,-.18,.18),radial.y));
+    }
+    // Beer attenuation in the thin coat. No binary stipple, independent of view.
+    float optical=1-exp(-Depth[i]/(side?.0055:.0048));
+    float phase=.5;
+    Vertices.Store3(28*i,asuint(p));
+    Vertices.Store3(28*i+12,asuint(n));
+    Vertices.Store(28*i+24,f32tof16(phase)|(f32tof16(optical)<<16));
+}
+[numthreads(256,1,1)]
+void Faces(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    uint3 t=Corners.Load3(i*12);
+    float snow=max(Depth[t.x],max(Depth[t.y],Depth[t.z]));
+    Indices.Store3(i*12,snow>.00004?t:uint3(0,0,0));
+}
+
+// One continuous rolled profile per boundary vertex. Corners share the
+// same ring, including the last segment of a loop. The foot rests at the dry hit.
+ByteAddressBuffer RimPoints,RimLinks;
+uint TopVertices,TopTriangles;
+uint ringVertex(uint r,uint j){
+    return j==0?RimPoints.Load(12*r):TopVertices+4*r+j-1;
+}
+[numthreads(128,1,1)]
+void RimShape(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    uint owner=RimPoints.Load(i*12);
+    float3 base=baseOf(owner),top=topOf(owner);
+    float h=Depth[owner];
+    float2 o=asfloat(RimPoints.Load2(i*12+4));
+    float3 outside=float3(o.x,0,o.y);
+    bool film=(idOf(owner)&0xc0000000u)==0x80000000u;
+    float3 axis=film?(top-base)/max(h,.00001):float3(0,1,0);
+    float width=film?0:min(.014,h*.36);
+    // Side films return along the deposition direction. The ray chart already
+    // encodes the sloping projection, so they must not be extruded vertically.
+    float opacity=1-exp(-h/(film?.0055:.0048));
+    [unroll] for(uint k=0;k<4;k++){
+        float t=k==0?.085:k==1?.33:k==2?.78:1;
+        float bulge=k==0?.73:k==1?1:k==2?.70:0;
+        float3 rimPos=lerp(top,base,t)+outside*(width*bulge);
+        float3 n=outside+axis*(k==0?1.05:k==1?.23:k==2?-.18:-.48);
+        if(film)n=axis;
+        n=dot(n,n)>1e-10?normalize(n):float3(0,1,0);
+        uint offset=28*(TopVertices+4*i+k);
+        Vertices.Store3(offset,asuint(rimPos));
+        Vertices.Store3(offset+12,asuint(n));
+        Vertices.Store(offset+24,f32tof16(.5)|(f32tof16(opacity*(1-.065*t))<<16));
+    }
+}
+uint3 rimFace(uint index){
+    uint2 r=RimLinks.Load2((index/8)*8);
+    uint j=(index%8)/2;
+    uint a=ringVertex(r.x,j),b=ringVertex(r.y,j);
+    uint c=ringVertex(r.x,j+1),d=ringVertex(r.y,j+1);
+    return (index&1)!=0?uint3(c,d,b):uint3(a,c,b);
+}
+[numthreads(128,1,1)]
+void RimFaces(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    uint2 r=RimLinks.Load2(i*8);
+    float h=max(Depth[ringVertex(r.x,0)],Depth[ringVertex(r.y,0)]);
+    [unroll] for(uint j=0;j<8;j++)
+        Indices.Store3((TopTriangles+i*8+j)*12,h>.00004?rimFace(i*8+j):uint3(0,0,0));
+}
+uint ownerOf(uint i){
+    if(i<TopVertices)return i;
+    return RimPoints.Load(12*((i-TopVertices)/4));
+}
+float3 rendered(uint i){return asfloat(Vertices.Load3(28*i));}
+
+// Inspect the rendered triangles, including repose and temporal interpolation.
+// Only a click triggers a scan. The CPU chooses the closest positive intersection.
+RWStructuredBuffer<float4> Hits;
+RWStructuredBuffer<uint> HitCount;
+float3 RayStart,RayDir;
+[numthreads(256,1,1)]
+void Probe(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    uint3 t;
+    if(i<TopTriangles)t=Corners.Load3(i*12);
+    else t=rimFace(i-TopTriangles);
+    float3 a=rendered(t.x),b=rendered(t.y),c=rendered(t.z);
+    t=uint3(ownerOf(t.x),ownerOf(t.y),ownerOf(t.z));
+    float3 e=b-a,f=c-a,p=cross(RayDir,f);
+    float det=dot(e,p);if(abs(det)<1e-10)return;
+    float3 s=RayStart-a,q=cross(s,e);
+    float u=dot(s,p)/det,v=dot(RayDir,q)/det;
+    if(u<0||v<0||u+v>1)return;
+    float dist=dot(f,q)/det;if(dist<=0)return;
+    float h=dot(float3(1-u-v,u,v),float3(Depth[t.x],Depth[t.y],Depth[t.z]));
+    uint tag=idOf(t.x);
+    bool film=(tag&0x80000000u)!=0;
+    if(film&&h<=.00004)return;
+    uint index;InterlockedAdd(HitCount[0],1,index);
+    if(index<256)Hits[index]=float4(dist,h,(tag&0xc0000000u)==0x80000000u?1:0,i);
+}
+
+// Repose around the actual circumference of a pillar plinth. The tiny arc
+// pitch needs longer transport than the much coarser roof grid. Every link
+// exchanges equal volumes; a full turn wraps, and an open arc never wraps.
+ByteAddressBuffer RingRows;
+groupshared float massHeight[256];
+groupshared float4 arc[256];
+[numthreads(256,1,1)]
+void Drum(uint lane:SV_GroupIndex,uint3 row:SV_GroupID){
+    uint2 span=RingRows.Load2(row.x*8);
+    bool valid=lane<span.y;
+    uint i=span.x+min(lane,span.y-1);
+    float4 p=asfloat(Beds.Load4(i*36));
+    float a=max(asfloat(Areas.Load(i*4)),1e-11);
+    float h=Depth[i];
+    arc[lane]=float4(p.x,p.z,a,p.w);
+    [loop] for(uint it=0;it<28;it++){
+        massHeight[lane]=h;
+        GroupMemoryBarrierWithGroupSync();
+        uint stride=it<6?9:it<13?5:it<20?3:1;
+        float vol=0;
+        if(valid){
+            [unroll] for(uint s=0;s<2;s++){
+                uint j=(lane+span.y+(s==0?stride:span.y-stride))%span.y;
+                float b=massHeight[j],diff=b-h;
+                float4 q=arc[j];
+                float angle=lerp(.69,.29,smoothstep(.015,.09,h+b));
+                float delta=max(0,abs(diff)-angle*distance(p.xz,q.xy));
+                float limit=diff>0?min(b*q.z,(p.w-h)*a):min(h*a,(q.w-b)*q.z);
+                vol+=sign(diff)*min(.32*delta*min(a,q.z),.45*max(0,limit));
+            }
+        }
+        GroupMemoryBarrierWithGroupSync();
+        h=clamp(h+vol/a,0,p.w);
+    }
+    if(valid)Depth[i]=h;
+}

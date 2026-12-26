@@ -1,0 +1,2968 @@
+{
+  "input": "firCrest",
+  "edges": 25542,
+  "lanes": [
+    25542
+  ],
+  "sha256": "2976e52aee539ee1c954bf6e308c8a71db6ef7898fe69ee2eb9b7170353b7eea",
+  "uniqueEndpoints": 51084,
+  "maxElevationDeltaMm": 33.977508544921875,
+  "peakSpacingErrorMm": 0.0004954636096954346,
+  "levels": {
+    "1": {
+      "edges": 7645,
+      "templates": [
+        48,
+        52,
+        53,
+        54,
+        55,
+        128,
+        132,
+        133,
+        134,
+        135,
+        189,
+        193,
+        194,
+        195,
+        196,
+        197,
+        201,
+        202,
+        203,
+        204,
+        1059,
+        1060,
+        1062,
+        1080,
+        1081,
+        1082,
+        1678,
+        1682,
+        1684
+      ],
+      "instances": 57,
+      "byType": {
+        "side": 0,
+        "top": 5481,
+        "under": 2164
+      },
+      "phases": {
+        "dry": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 7645,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.9191
+        },
+        "first": {
+          "events": 628,
+          "debitL": 0.04197115222923458,
+          "creditL": 0.04197115255519748,
+          "relative": 7.76635582275366e-09,
+          "limitingTerm": {
+            "sourceThin": 6676,
+            "bondedOrLowCeiling": 2,
+            "receiverFull": 0,
+            "noDownhillHead": 338,
+            "withinRepose": 0,
+            "subThreshold": 1,
+            "moved": 628
+          },
+          "maxSourceMm": 4.770307801663876,
+          "medianSourceMm": 0.1947,
+          "medianTargetMm": 0.2102,
+          "medianStepMm": -3.9191
+        },
+        "steady": {
+          "events": 1539,
+          "debitL": 0.03782602958381176,
+          "creditL": 0.03782602848950774,
+          "relative": 2.8929920333641208e-08,
+          "limitingTerm": {
+            "sourceThin": 4232,
+            "bondedOrLowCeiling": 90,
+            "receiverFull": 141,
+            "noDownhillHead": 1634,
+            "withinRepose": 2,
+            "subThreshold": 7,
+            "moved": 1539
+          },
+          "maxSourceMm": 32.81385079026222,
+          "medianSourceMm": 1.0296,
+          "medianTargetMm": 1.1077,
+          "medianStepMm": -3.9191
+        },
+        "squall": {
+          "events": 2235,
+          "debitL": 0.028662933409214022,
+          "creditL": 0.028662932157749312,
+          "relative": 4.3661431709472273e-08,
+          "limitingTerm": {
+            "sourceThin": 2864,
+            "bondedOrLowCeiling": 235,
+            "receiverFull": 491,
+            "noDownhillHead": 1756,
+            "withinRepose": 28,
+            "subThreshold": 36,
+            "moved": 2235
+          },
+          "maxSourceMm": 46.01457715034485,
+          "medianSourceMm": 2.1049,
+          "medianTargetMm": 3.1203,
+          "medianStepMm": -3.9191
+        },
+        "easing": {
+          "events": 1082,
+          "debitL": 0.006579248560592533,
+          "creditL": 0.006579251307994128,
+          "relative": 4.175859248950006e-07,
+          "limitingTerm": {
+            "sourceThin": 2860,
+            "bondedOrLowCeiling": 233,
+            "receiverFull": 477,
+            "noDownhillHead": 1741,
+            "withinRepose": 1235,
+            "subThreshold": 17,
+            "moved": 1082
+          },
+          "maxSourceMm": 43.79668086767197,
+          "medianSourceMm": 2.1263,
+          "medianTargetMm": 3.1604,
+          "medianStepMm": -3.9191
+        },
+        "deep": {
+          "events": 73,
+          "debitL": 0.0003689895384013653,
+          "creditL": 0.0003689884208142758,
+          "relative": 3.0287771689601676e-06,
+          "limitingTerm": {
+            "sourceThin": 2847,
+            "bondedOrLowCeiling": 154,
+            "receiverFull": 481,
+            "noDownhillHead": 1740,
+            "withinRepose": 2326,
+            "subThreshold": 24,
+            "moved": 73
+          },
+          "maxSourceMm": 24.151528254151344,
+          "medianSourceMm": 2.2977,
+          "medianTargetMm": 3.1584,
+          "medianStepMm": -3.9191
+        },
+        "continued": {
+          "events": 2009,
+          "debitL": 0.02373796068131924,
+          "creditL": 0.023737957188859585,
+          "relative": 1.471255135053139e-07,
+          "limitingTerm": {
+            "sourceThin": 2731,
+            "bondedOrLowCeiling": 361,
+            "receiverFull": 612,
+            "noDownhillHead": 1693,
+            "withinRepose": 82,
+            "subThreshold": 157,
+            "moved": 2009
+          },
+          "maxSourceMm": 43.77318173646927,
+          "medianSourceMm": 5.3707,
+          "medianTargetMm": 6.3432,
+          "medianStepMm": -3.9191
+        },
+        "settled": {
+          "events": 329,
+          "debitL": 0.0006224964745342731,
+          "creditL": 0.0006224973127245903,
+          "relative": 1.3464980951140567e-06,
+          "limitingTerm": {
+            "sourceThin": 2723,
+            "bondedOrLowCeiling": 259,
+            "receiverFull": 613,
+            "noDownhillHead": 1548,
+            "withinRepose": 2040,
+            "subThreshold": 133,
+            "moved": 329
+          },
+          "maxSourceMm": 24.151528254151344,
+          "medianSourceMm": 6.3652,
+          "medianTargetMm": 4.6,
+          "medianStepMm": -3.9191
+        },
+        "dryReceiver": {
+          "events": 7645,
+          "debitL": 6.796007359493524,
+          "creditL": 6.796007359493524,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 7645
+          },
+          "maxSourceMm": 6.000000052154064,
+          "medianSourceMm": 6.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.9191
+        },
+        "thickSource": {
+          "events": 7645,
+          "debitL": 14.209549222141504,
+          "creditL": 14.209549222141504,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 7645
+          },
+          "maxSourceMm": 12.000000104308128,
+          "medianSourceMm": 12.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.9191
+        },
+        "frozen": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 6676,
+            "bondedOrLowCeiling": 969,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 4.770307801663876,
+          "medianSourceMm": 0.1947,
+          "medianTargetMm": 0.2102,
+          "medianStepMm": -3.9191
+        },
+        "full": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 6676,
+            "bondedOrLowCeiling": 2,
+            "receiverFull": 967,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 4.770307801663876,
+          "medianSourceMm": 0.1947,
+          "medianTargetMm": 54.9247,
+          "medianStepMm": -3.9191
+        }
+      }
+    },
+    "2": {
+      "edges": 5460,
+      "templates": [
+        213,
+        217,
+        218,
+        219,
+        220,
+        288,
+        292,
+        293,
+        294,
+        295,
+        346,
+        350,
+        351,
+        352,
+        353,
+        354,
+        358,
+        359,
+        360,
+        361,
+        1487,
+        1488,
+        1698
+      ],
+      "instances": 25,
+      "byType": {
+        "side": 1406,
+        "top": 4054,
+        "under": 0
+      },
+      "phases": {
+        "dry": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 5460,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8413
+        },
+        "first": {
+          "events": 1157,
+          "debitL": 0.12189127751626075,
+          "creditL": 0.12189128263562453,
+          "relative": 4.199942673857097e-08,
+          "limitingTerm": {
+            "sourceThin": 4297,
+            "bondedOrLowCeiling": 1,
+            "receiverFull": 0,
+            "noDownhillHead": 5,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 1157
+          },
+          "maxSourceMm": 15.088978223502636,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8413
+        },
+        "steady": {
+          "events": 1577,
+          "debitL": 0.11095829224213959,
+          "creditL": 0.11095827866811306,
+          "relative": 1.223344939211405e-07,
+          "limitingTerm": {
+            "sourceThin": 3804,
+            "bondedOrLowCeiling": 54,
+            "receiverFull": 1,
+            "noDownhillHead": 17,
+            "withinRepose": 3,
+            "subThreshold": 4,
+            "moved": 1577
+          },
+          "maxSourceMm": 80.76095581054688,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8413
+        },
+        "squall": {
+          "events": 1835,
+          "debitL": 0.07394340597093106,
+          "creditL": 0.07394340406171977,
+          "relative": 2.581989920527218e-08,
+          "limitingTerm": {
+            "sourceThin": 3380,
+            "bondedOrLowCeiling": 168,
+            "receiverFull": 2,
+            "noDownhillHead": 35,
+            "withinRepose": 12,
+            "subThreshold": 28,
+            "moved": 1835
+          },
+          "maxSourceMm": 198.97964596748352,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8413
+        },
+        "easing": {
+          "events": 760,
+          "debitL": 0.015277886390686037,
+          "creditL": 0.015277868881821633,
+          "relative": 1.146026613611876e-06,
+          "limitingTerm": {
+            "sourceThin": 3376,
+            "bondedOrLowCeiling": 413,
+            "receiverFull": 3,
+            "noDownhillHead": 29,
+            "withinRepose": 854,
+            "subThreshold": 25,
+            "moved": 760
+          },
+          "maxSourceMm": 199.2812305688858,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8413
+        },
+        "deep": {
+          "events": 333,
+          "debitL": 0.0010416184086352587,
+          "creditL": 0.0010416190139949323,
+          "relative": 5.81172211062701e-07,
+          "limitingTerm": {
+            "sourceThin": 3373,
+            "bondedOrLowCeiling": 63,
+            "receiverFull": 2,
+            "noDownhillHead": 324,
+            "withinRepose": 1011,
+            "subThreshold": 354,
+            "moved": 333
+          },
+          "maxSourceMm": 136.4378035068512,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8413
+        },
+        "continued": {
+          "events": 1682,
+          "debitL": 0.04495955216698349,
+          "creditL": 0.044959554495289926,
+          "relative": 5.1786691021546966e-08,
+          "limitingTerm": {
+            "sourceThin": 3112,
+            "bondedOrLowCeiling": 451,
+            "receiverFull": 7,
+            "noDownhillHead": 152,
+            "withinRepose": 16,
+            "subThreshold": 40,
+            "moved": 1682
+          },
+          "maxSourceMm": 316.7174458503723,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8413
+        },
+        "settled": {
+          "events": 613,
+          "debitL": 0.0012633941601961852,
+          "creditL": 0.0012633946724236013,
+          "relative": 4.0543753661354616e-07,
+          "limitingTerm": {
+            "sourceThin": 3121,
+            "bondedOrLowCeiling": 221,
+            "receiverFull": 16,
+            "noDownhillHead": 221,
+            "withinRepose": 985,
+            "subThreshold": 283,
+            "moved": 613
+          },
+          "maxSourceMm": 253.1469464302063,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8413
+        },
+        "dryReceiver": {
+          "events": 5460,
+          "debitL": 4.721775695774705,
+          "creditL": 4.721775695774705,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 5460
+          },
+          "maxSourceMm": 6.000000052154064,
+          "medianSourceMm": 6.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8413
+        },
+        "thickSource": {
+          "events": 5460,
+          "debitL": 8.8277843545191,
+          "creditL": 8.8277843545191,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 5460
+          },
+          "maxSourceMm": 12.000000104308128,
+          "medianSourceMm": 12.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8413
+        },
+        "frozen": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 4297,
+            "bondedOrLowCeiling": 1163,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 15.088978223502636,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8413
+        },
+        "full": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 4297,
+            "bondedOrLowCeiling": 1,
+            "receiverFull": 1162,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 15.088978223502636,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 43.1087,
+          "medianStepMm": -5.8413
+        }
+      }
+    },
+    "3": {
+      "edges": 6978,
+      "templates": [
+        370,
+        374,
+        375,
+        376,
+        377,
+        438,
+        442,
+        443,
+        444,
+        445,
+        490,
+        494,
+        495,
+        496,
+        497,
+        498,
+        502,
+        503,
+        504,
+        505,
+        1329,
+        1330,
+        1331,
+        1346,
+        1347,
+        1348,
+        1605,
+        1606,
+        1607,
+        1608,
+        1609,
+        1610,
+        1611,
+        1612,
+        1613,
+        1614,
+        1615,
+        1616,
+        1617,
+        1618,
+        1712,
+        1713
+      ],
+      "instances": 60,
+      "byType": {
+        "side": 0,
+        "top": 5112,
+        "under": 1866
+      },
+      "phases": {
+        "dry": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 6978,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -2.0075
+        },
+        "first": {
+          "events": 504,
+          "debitL": 0.03637982993386686,
+          "creditL": 0.036379831016529356,
+          "relative": 2.9759965792759134e-08,
+          "limitingTerm": {
+            "sourceThin": 6473,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 1,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 504
+          },
+          "maxSourceMm": 5.1308986730873585,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -2.0075
+        },
+        "steady": {
+          "events": 769,
+          "debitL": 0.033853188063949345,
+          "creditL": 0.033853188244393095,
+          "relative": 5.330184852270513e-09,
+          "limitingTerm": {
+            "sourceThin": 5863,
+            "bondedOrLowCeiling": 73,
+            "receiverFull": 28,
+            "noDownhillHead": 243,
+            "withinRepose": 2,
+            "subThreshold": 0,
+            "moved": 769
+          },
+          "maxSourceMm": 37.56919503211975,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -2.0075
+        },
+        "squall": {
+          "events": 933,
+          "debitL": 0.017427767161279917,
+          "creditL": 0.01742776753380895,
+          "relative": 2.1375602994945028e-08,
+          "limitingTerm": {
+            "sourceThin": 4469,
+            "bondedOrLowCeiling": 182,
+            "receiverFull": 96,
+            "noDownhillHead": 1261,
+            "withinRepose": 4,
+            "subThreshold": 33,
+            "moved": 933
+          },
+          "maxSourceMm": 54.13879081606865,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -2.0075
+        },
+        "easing": {
+          "events": 247,
+          "debitL": 0.002423789305612445,
+          "creditL": 0.0024237892590463165,
+          "relative": 1.921211899461501e-08,
+          "limitingTerm": {
+            "sourceThin": 4464,
+            "bondedOrLowCeiling": 178,
+            "receiverFull": 99,
+            "noDownhillHead": 1262,
+            "withinRepose": 722,
+            "subThreshold": 6,
+            "moved": 247
+          },
+          "maxSourceMm": 51.100850105285645,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -2.0075
+        },
+        "deep": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 4464,
+            "bondedOrLowCeiling": 72,
+            "receiverFull": 99,
+            "noDownhillHead": 1261,
+            "withinRepose": 1075,
+            "subThreshold": 7,
+            "moved": 0
+          },
+          "maxSourceMm": 29.040062800049782,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -2.0075
+        },
+        "continued": {
+          "events": 716,
+          "debitL": 0.01622615517117083,
+          "creditL": 0.016226155776530506,
+          "relative": 3.730764738755104e-08,
+          "limitingTerm": {
+            "sourceThin": 4006,
+            "bondedOrLowCeiling": 208,
+            "receiverFull": 491,
+            "noDownhillHead": 1506,
+            "withinRepose": 6,
+            "subThreshold": 45,
+            "moved": 716
+          },
+          "maxSourceMm": 50.34530907869339,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -2.0075
+        },
+        "settled": {
+          "events": 80,
+          "debitL": 3.572693094611168e-05,
+          "creditL": 3.572683781385422e-05,
+          "relative": 2.6067802353543217e-06,
+          "limitingTerm": {
+            "sourceThin": 4002,
+            "bondedOrLowCeiling": 84,
+            "receiverFull": 490,
+            "noDownhillHead": 1295,
+            "withinRepose": 996,
+            "subThreshold": 31,
+            "moved": 80
+          },
+          "maxSourceMm": 32.829008996486664,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -2.0075
+        },
+        "dryReceiver": {
+          "events": 5116,
+          "debitL": 4.581879686843604,
+          "creditL": 4.581879686843604,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 1862,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 5116
+          },
+          "maxSourceMm": 6.000000052154064,
+          "medianSourceMm": 6.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -2.0075
+        },
+        "thickSource": {
+          "events": 6978,
+          "debitL": 9.446006365399809,
+          "creditL": 9.446006365399809,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 6978
+          },
+          "maxSourceMm": 12.000000104308128,
+          "medianSourceMm": 12.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -2.0075
+        },
+        "frozen": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 6473,
+            "bondedOrLowCeiling": 505,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 5.1308986730873585,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -2.0075
+        },
+        "full": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 6473,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 505,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 5.1308986730873585,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 57.2974,
+          "medianStepMm": -2.0075
+        }
+      }
+    },
+    "4": {
+      "edges": 5459,
+      "templates": [
+        518,
+        519,
+        520,
+        521,
+        566,
+        567,
+        568,
+        569,
+        620,
+        621,
+        622,
+        623,
+        628,
+        629,
+        630,
+        631,
+        1619,
+        1620,
+        1621,
+        1622,
+        1623,
+        1624,
+        1625,
+        1626,
+        1627,
+        1628,
+        1629,
+        1630,
+        1631,
+        1632,
+        1640
+      ],
+      "instances": 31,
+      "byType": {
+        "side": 0,
+        "top": 5459,
+        "under": 0
+      },
+      "phases": {
+        "dry": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 5459,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.6861
+        },
+        "first": {
+          "events": 49,
+          "debitL": 0.0006050410214811564,
+          "creditL": 0.0006050410214811564,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 5410,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 49
+          },
+          "maxSourceMm": 1.2526559876278043,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.6861
+        },
+        "steady": {
+          "events": 373,
+          "debitL": 0.002716631954535842,
+          "creditL": 0.002716634492389858,
+          "relative": 9.34191328964003e-07,
+          "limitingTerm": {
+            "sourceThin": 5022,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 64,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 373
+          },
+          "maxSourceMm": 13.164443895220757,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.6861
+        },
+        "squall": {
+          "events": 427,
+          "debitL": 0.004891796316951514,
+          "creditL": 0.00489179827272892,
+          "relative": 3.998076125059042e-07,
+          "limitingTerm": {
+            "sourceThin": 4903,
+            "bondedOrLowCeiling": 1,
+            "receiverFull": 0,
+            "noDownhillHead": 127,
+            "withinRepose": 0,
+            "subThreshold": 1,
+            "moved": 427
+          },
+          "maxSourceMm": 42.16194152832031,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.6861
+        },
+        "easing": {
+          "events": 176,
+          "debitL": 0.001985430344939232,
+          "creditL": 0.001985429134219885,
+          "relative": 6.098019756335023e-07,
+          "limitingTerm": {
+            "sourceThin": 4902,
+            "bondedOrLowCeiling": 1,
+            "receiverFull": 0,
+            "noDownhillHead": 205,
+            "withinRepose": 172,
+            "subThreshold": 3,
+            "moved": 176
+          },
+          "maxSourceMm": 39.490289986133575,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.6861
+        },
+        "deep": {
+          "events": 53,
+          "debitL": 0.00047889086417853834,
+          "creditL": 0.00047889072448015213,
+          "relative": 2.9171236426411335e-07,
+          "limitingTerm": {
+            "sourceThin": 4899,
+            "bondedOrLowCeiling": 24,
+            "receiverFull": 0,
+            "noDownhillHead": 1,
+            "withinRepose": 131,
+            "subThreshold": 351,
+            "moved": 53
+          },
+          "maxSourceMm": 30.19719198346138,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.6861
+        },
+        "continued": {
+          "events": 275,
+          "debitL": 0.0031042872928082944,
+          "creditL": 0.0031042860355228186,
+          "relative": 4.050158239961832e-07,
+          "limitingTerm": {
+            "sourceThin": 4883,
+            "bondedOrLowCeiling": 1,
+            "receiverFull": 7,
+            "noDownhillHead": 286,
+            "withinRepose": 2,
+            "subThreshold": 5,
+            "moved": 275
+          },
+          "maxSourceMm": 50.245724618434906,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.6861
+        },
+        "settled": {
+          "events": 69,
+          "debitL": 0.0008638917468488217,
+          "creditL": 0.0008638899773359299,
+          "relative": 2.0483039666088538e-06,
+          "limitingTerm": {
+            "sourceThin": 4882,
+            "bondedOrLowCeiling": 75,
+            "receiverFull": 0,
+            "noDownhillHead": 4,
+            "withinRepose": 99,
+            "subThreshold": 330,
+            "moved": 69
+          },
+          "maxSourceMm": 36.98739409446716,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.6861
+        },
+        "dryReceiver": {
+          "events": 5459,
+          "debitL": 4.39041417259723,
+          "creditL": 4.39041417259723,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 5459
+          },
+          "maxSourceMm": 6.000000052154064,
+          "medianSourceMm": 6.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.6861
+        },
+        "thickSource": {
+          "events": 5459,
+          "debitL": 8.213828198704869,
+          "creditL": 8.213828198704869,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 5459
+          },
+          "maxSourceMm": 12.000000104308128,
+          "medianSourceMm": 12.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.6861
+        },
+        "frozen": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 5410,
+            "bondedOrLowCeiling": 49,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 1.2526559876278043,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.6861
+        },
+        "full": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 5410,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 49,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 1.2526559876278043,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 57.1992,
+          "medianStepMm": -1.6861
+        }
+      }
+    }
+  },
+  "families": {
+    "0": {
+      "edges": 5988,
+      "phases": {
+        "dry": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 5988,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": 4.8923
+        },
+        "first": {
+          "events": 780,
+          "debitL": 0.0905792459845543,
+          "creditL": 0.09057924967200962,
+          "relative": 4.070971526905661e-08,
+          "limitingTerm": {
+            "sourceThin": 4869,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 339,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 780
+          },
+          "maxSourceMm": 15.088978223502636,
+          "medianSourceMm": 0.2342,
+          "medianTargetMm": 0.2511,
+          "medianStepMm": 4.8923
+        },
+        "steady": {
+          "events": 1350,
+          "debitL": 0.08576441034674645,
+          "creditL": 0.08576439912430943,
+          "relative": 1.308519113693958e-07,
+          "limitingTerm": {
+            "sourceThin": 2900,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 124,
+            "noDownhillHead": 1610,
+            "withinRepose": 2,
+            "subThreshold": 2,
+            "moved": 1350
+          },
+          "maxSourceMm": 80.76095581054688,
+          "medianSourceMm": 1.2172,
+          "medianTargetMm": 1.4606,
+          "medianStepMm": 4.8923
+        },
+        "squall": {
+          "events": 1421,
+          "debitL": 0.06585791329853237,
+          "creditL": 0.06585791329853237,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 896,
+            "bondedOrLowCeiling": 29,
+            "receiverFull": 569,
+            "noDownhillHead": 3059,
+            "withinRepose": 10,
+            "subThreshold": 4,
+            "moved": 1421
+          },
+          "maxSourceMm": 198.97964596748352,
+          "medianSourceMm": 3.1935,
+          "medianTargetMm": 4.3524,
+          "medianStepMm": 4.8923
+        },
+        "easing": {
+          "events": 706,
+          "debitL": 0.014295586291700602,
+          "creditL": 0.014295567944645883,
+          "relative": 1.2834069442736002e-06,
+          "limitingTerm": {
+            "sourceThin": 888,
+            "bondedOrLowCeiling": 269,
+            "receiverFull": 573,
+            "noDownhillHead": 3140,
+            "withinRepose": 397,
+            "subThreshold": 15,
+            "moved": 706
+          },
+          "maxSourceMm": 199.2812305688858,
+          "medianSourceMm": 3.2199,
+          "medianTargetMm": 4.3602,
+          "medianStepMm": 4.8923
+        },
+        "deep": {
+          "events": 377,
+          "debitL": 0.001494290167465806,
+          "creditL": 0.0014942908193916083,
+          "relative": 4.362779173559575e-07,
+          "limitingTerm": {
+            "sourceThin": 888,
+            "bondedOrLowCeiling": 31,
+            "receiverFull": 564,
+            "noDownhillHead": 3235,
+            "withinRepose": 194,
+            "subThreshold": 699,
+            "moved": 377
+          },
+          "maxSourceMm": 136.4378035068512,
+          "medianSourceMm": 3.2294,
+          "medianTargetMm": 4.3142,
+          "medianStepMm": 4.8923
+        },
+        "continued": {
+          "events": 1204,
+          "debitL": 0.034656235296279196,
+          "creditL": 0.03465623739175499,
+          "relative": 6.046461120114232e-08,
+          "limitingTerm": {
+            "sourceThin": 265,
+            "bondedOrLowCeiling": 300,
+            "receiverFull": 1101,
+            "noDownhillHead": 3105,
+            "withinRepose": 7,
+            "subThreshold": 6,
+            "moved": 1204
+          },
+          "maxSourceMm": 316.7174458503723,
+          "medianSourceMm": 8.321,
+          "medianTargetMm": 9.8723,
+          "medianStepMm": 4.8923
+        },
+        "settled": {
+          "events": 578,
+          "debitL": 0.001849491521716118,
+          "creditL": 0.0018494900315999985,
+          "relative": 8.056896189980062e-07,
+          "limitingTerm": {
+            "sourceThin": 274,
+            "bondedOrLowCeiling": 232,
+            "receiverFull": 1109,
+            "noDownhillHead": 3000,
+            "withinRepose": 209,
+            "subThreshold": 586,
+            "moved": 578
+          },
+          "maxSourceMm": 253.1469464302063,
+          "medianSourceMm": 7.8045,
+          "medianTargetMm": 8.9188,
+          "medianStepMm": 4.8923
+        },
+        "dryReceiver": {
+          "events": 4126,
+          "debitL": 2.1833473537117243,
+          "creditL": 2.1833473537117243,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 1862,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 4126
+          },
+          "maxSourceMm": 6.000000052154064,
+          "medianSourceMm": 6.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": 4.8923
+        },
+        "thickSource": {
+          "events": 5988,
+          "debitL": 8.162563301622868,
+          "creditL": 8.162563301622868,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 5988
+          },
+          "maxSourceMm": 12.000000104308128,
+          "medianSourceMm": 12.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": 4.8923
+        },
+        "frozen": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 4869,
+            "bondedOrLowCeiling": 1119,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 15.088978223502636,
+          "medianSourceMm": 0.2342,
+          "medianTargetMm": 0.2511,
+          "medianStepMm": 4.8923
+        },
+        "full": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 4869,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 1119,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 15.088978223502636,
+          "medianSourceMm": 0.2342,
+          "medianTargetMm": 1200.0,
+          "medianStepMm": 4.8923
+        }
+      }
+    },
+    "1": {
+      "edges": 1461,
+      "phases": {
+        "dry": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1461,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.7868
+        },
+        "first": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1461,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 1.0979559738188982,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.7868
+        },
+        "steady": {
+          "events": 4,
+          "debitL": 2.2244639694690704e-05,
+          "creditL": 2.2244639694690704e-05,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1457,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 4
+          },
+          "maxSourceMm": 2.752492669969797,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.7868
+        },
+        "squall": {
+          "events": 9,
+          "debitL": 1.8420349806547166e-05,
+          "creditL": 1.842053607106209e-05,
+          "relative": 1.0111888041212394e-05,
+          "limitingTerm": {
+            "sourceThin": 1442,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 1,
+            "noDownhillHead": 9,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 9
+          },
+          "maxSourceMm": 27.765000239014626,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.7868
+        },
+        "easing": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1442,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 1,
+            "noDownhillHead": 9,
+            "withinRepose": 9,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 27.765000239014626,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.7868
+        },
+        "deep": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1442,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 1,
+            "noDownhillHead": 9,
+            "withinRepose": 9,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 27.765000239014626,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.7868
+        },
+        "continued": {
+          "events": 17,
+          "debitL": 1.632985658943653e-05,
+          "creditL": 1.6329949721693994e-05,
+          "relative": 5.703188938219224e-06,
+          "limitingTerm": {
+            "sourceThin": 1431,
+            "bondedOrLowCeiling": 1,
+            "receiverFull": 4,
+            "noDownhillHead": 8,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 17
+          },
+          "maxSourceMm": 27.765000239014626,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.7868
+        },
+        "settled": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1431,
+            "bondedOrLowCeiling": 1,
+            "receiverFull": 3,
+            "noDownhillHead": 7,
+            "withinRepose": 16,
+            "subThreshold": 3,
+            "moved": 0
+          },
+          "maxSourceMm": 27.765000239014626,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.7868
+        },
+        "dryReceiver": {
+          "events": 1461,
+          "debitL": 1.5142455399967731,
+          "creditL": 1.5142455399967731,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 1461
+          },
+          "maxSourceMm": 6.000000052154064,
+          "medianSourceMm": 6.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.7868
+        },
+        "thickSource": {
+          "events": 1461,
+          "debitL": 2.6759954327717423,
+          "creditL": 2.6759954327717423,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 1461
+          },
+          "maxSourceMm": 12.000000104308128,
+          "medianSourceMm": 12.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.7868
+        },
+        "frozen": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1461,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 1.0979559738188982,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.7868
+        },
+        "full": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1461,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 1.0979559738188982,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 23.524,
+          "medianStepMm": -7.7868
+        }
+      }
+    },
+    "2": {
+      "edges": 438,
+      "phases": {
+        "dry": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 438,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -4.5233
+        },
+        "first": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 438,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -4.5233
+        },
+        "steady": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 438,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -4.5233
+        },
+        "squall": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 438,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -4.5233
+        },
+        "easing": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 438,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -4.5233
+        },
+        "deep": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 438,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -4.5233
+        },
+        "continued": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 438,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -4.5233
+        },
+        "settled": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 438,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -4.5233
+        },
+        "dryReceiver": {
+          "events": 438,
+          "debitL": 0.34085461087524893,
+          "creditL": 0.34085461087524893,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 438
+          },
+          "maxSourceMm": 6.000000052154064,
+          "medianSourceMm": 6.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -4.5233
+        },
+        "thickSource": {
+          "events": 438,
+          "debitL": 0.5889572627842427,
+          "creditL": 0.5889572627842427,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 438
+          },
+          "maxSourceMm": 12.000000104308128,
+          "medianSourceMm": 12.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -4.5233
+        },
+        "frozen": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 438,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -4.5233
+        },
+        "full": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 438,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 731.7335,
+          "medianStepMm": -4.5233
+        }
+      }
+    },
+    "3": {
+      "edges": 7306,
+      "phases": {
+        "dry": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 7306,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.3795
+        },
+        "first": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 7306,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.3795
+        },
+        "steady": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 7306,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.3795
+        },
+        "squall": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 7303,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 3,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 4.84314514324069,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.3795
+        },
+        "easing": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 7303,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 3,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 4.599999636411667,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.3795
+        },
+        "deep": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 7303,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 3,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 4.599999636411667,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.3795
+        },
+        "continued": {
+          "events": 6,
+          "debitL": 5.939975380897523e-07,
+          "creditL": 5.941838026046753e-07,
+          "relative": 0.0003135779241140354,
+          "limitingTerm": {
+            "sourceThin": 7290,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 8,
+            "withinRepose": 0,
+            "subThreshold": 2,
+            "moved": 6
+          },
+          "maxSourceMm": 11.390317231416702,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.3795
+        },
+        "settled": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 7290,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 16,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 10.799999348819256,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.3795
+        },
+        "dryReceiver": {
+          "events": 7306,
+          "debitL": 6.275317037664355,
+          "creditL": 6.275317037664355,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 7306
+          },
+          "maxSourceMm": 6.000000052154064,
+          "medianSourceMm": 6.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.3795
+        },
+        "thickSource": {
+          "events": 7306,
+          "debitL": 11.897748742438853,
+          "creditL": 11.897748742438853,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 7306
+          },
+          "maxSourceMm": 12.000000104308128,
+          "medianSourceMm": 12.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.3795
+        },
+        "frozen": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 7306,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.3795
+        },
+        "full": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 7306,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 57.3957,
+          "medianStepMm": -1.3795
+        }
+      }
+    },
+    "4": {
+      "edges": 1802,
+      "phases": {
+        "dry": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1802,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.5035
+        },
+        "first": {
+          "events": 2,
+          "debitL": 1.9037630409002304e-05,
+          "creditL": 1.9037537276744844e-05,
+          "relative": 4.892008903385016e-06,
+          "limitingTerm": {
+            "sourceThin": 1800,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 2
+          },
+          "maxSourceMm": 1.517895725555718,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.5035
+        },
+        "steady": {
+          "events": 8,
+          "debitL": 4.465803503990174e-05,
+          "creditL": 4.4658081606030464e-05,
+          "relative": 1.04272677212738e-06,
+          "limitingTerm": {
+            "sourceThin": 1790,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 4,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 8
+          },
+          "maxSourceMm": 7.655960973352194,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.5035
+        },
+        "squall": {
+          "events": 27,
+          "debitL": 0.00017594052478671075,
+          "creditL": 0.00017594033852219582,
+          "relative": 1.0586788641203756e-06,
+          "limitingTerm": {
+            "sourceThin": 1762,
+            "bondedOrLowCeiling": 1,
+            "receiverFull": 0,
+            "noDownhillHead": 8,
+            "withinRepose": 0,
+            "subThreshold": 4,
+            "moved": 27
+          },
+          "maxSourceMm": 11.50607131421566,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.5035
+        },
+        "easing": {
+          "events": 7,
+          "debitL": 2.6856362819671634e-05,
+          "creditL": 2.6856362819671634e-05,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1761,
+            "bondedOrLowCeiling": 1,
+            "receiverFull": 0,
+            "noDownhillHead": 5,
+            "withinRepose": 27,
+            "subThreshold": 1,
+            "moved": 7
+          },
+          "maxSourceMm": 10.799999348819256,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.5035
+        },
+        "deep": {
+          "events": 1,
+          "debitL": 1.3792887330055237e-06,
+          "creditL": 1.3791024684906008e-06,
+          "relative": 0.00013504388926388798,
+          "limitingTerm": {
+            "sourceThin": 1759,
+            "bondedOrLowCeiling": 1,
+            "receiverFull": 0,
+            "noDownhillHead": 6,
+            "withinRepose": 34,
+            "subThreshold": 1,
+            "moved": 1
+          },
+          "maxSourceMm": 10.799999348819256,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.5035
+        },
+        "continued": {
+          "events": 32,
+          "debitL": 0.00018460932187736034,
+          "creditL": 0.00018460899591445925,
+          "relative": 1.7656903658975417e-06,
+          "limitingTerm": {
+            "sourceThin": 1718,
+            "bondedOrLowCeiling": 1,
+            "receiverFull": 0,
+            "noDownhillHead": 25,
+            "withinRepose": 4,
+            "subThreshold": 22,
+            "moved": 32
+          },
+          "maxSourceMm": 12.672371231019497,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.5035
+        },
+        "settled": {
+          "events": 1,
+          "debitL": 7.7858567237854e-07,
+          "creditL": 7.7858567237854e-07,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1717,
+            "bondedOrLowCeiling": 1,
+            "receiverFull": 0,
+            "noDownhillHead": 16,
+            "withinRepose": 65,
+            "subThreshold": 2,
+            "moved": 1
+          },
+          "maxSourceMm": 10.843966156244278,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.5035
+        },
+        "dryReceiver": {
+          "events": 1802,
+          "debitL": 1.2844521703198553,
+          "creditL": 1.2844521703198553,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 1802
+          },
+          "maxSourceMm": 6.000000052154064,
+          "medianSourceMm": 6.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.5035
+        },
+        "thickSource": {
+          "events": 1802,
+          "debitL": 2.32505961060524,
+          "creditL": 2.32505961060524,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 1802
+          },
+          "maxSourceMm": 12.000000104308128,
+          "medianSourceMm": 12.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.5035
+        },
+        "frozen": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1800,
+            "bondedOrLowCeiling": 2,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 1.517895725555718,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -1.5035
+        },
+        "full": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1800,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 2,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 1.517895725555718,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 57.6055,
+          "medianStepMm": -1.5035
+        }
+      }
+    },
+    "5": {
+      "edges": 6642,
+      "phases": {
+        "dry": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 6642,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8327
+        },
+        "first": {
+          "events": 1521,
+          "debitL": 0.10981114306487144,
+          "creditL": 0.10981114604510367,
+          "relative": 2.713961574834637e-08,
+          "limitingTerm": {
+            "sourceThin": 5113,
+            "bondedOrLowCeiling": 3,
+            "receiverFull": 0,
+            "noDownhillHead": 5,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 1521
+          },
+          "maxSourceMm": 5.179864354431629,
+          "medianSourceMm": 0.23,
+          "medianTargetMm": 0.1095,
+          "medianStepMm": -5.8327
+        },
+        "steady": {
+          "events": 2763,
+          "debitL": 0.09913665582425893,
+          "creditL": 0.09913665491039865,
+          "relative": 9.218187475851616e-09,
+          "limitingTerm": {
+            "sourceThin": 3273,
+            "bondedOrLowCeiling": 215,
+            "receiverFull": 46,
+            "noDownhillHead": 339,
+            "withinRepose": 3,
+            "subThreshold": 3,
+            "moved": 2763
+          },
+          "maxSourceMm": 39.78479653596878,
+          "medianSourceMm": 1.2099,
+          "medianTargetMm": 0.6771,
+          "medianStepMm": -5.8327
+        },
+        "squall": {
+          "events": 3711,
+          "debitL": 0.05842830114997924,
+          "creditL": 0.058428300829837104,
+          "relative": 5.479230590708087e-09,
+          "limitingTerm": {
+            "sourceThin": 2198,
+            "bondedOrLowCeiling": 551,
+            "receiverFull": 18,
+            "noDownhillHead": 86,
+            "withinRepose": 11,
+            "subThreshold": 67,
+            "moved": 3711
+          },
+          "maxSourceMm": 54.13879081606865,
+          "medianSourceMm": 1.9001,
+          "medianTargetMm": 2.4894,
+          "medianStepMm": -5.8327
+        },
+        "easing": {
+          "events": 1522,
+          "debitL": 0.011829047091305257,
+          "creditL": 0.011829049326479435,
+          "relative": 1.8895640201925453e-07,
+          "limitingTerm": {
+            "sourceThin": 2194,
+            "bondedOrLowCeiling": 550,
+            "receiverFull": 4,
+            "noDownhillHead": 68,
+            "withinRepose": 2269,
+            "subThreshold": 35,
+            "moved": 1522
+          },
+          "maxSourceMm": 51.100850105285645,
+          "medianSourceMm": 1.9138,
+          "medianTargetMm": 2.5099,
+          "medianStepMm": -5.8327
+        },
+        "deep": {
+          "events": 75,
+          "debitL": 0.00038570165634155273,
+          "creditL": 0.00038570053875446324,
+          "relative": 2.897542883522238e-06,
+          "limitingTerm": {
+            "sourceThin": 2181,
+            "bondedOrLowCeiling": 276,
+            "receiverFull": 17,
+            "noDownhillHead": 65,
+            "withinRepose": 4002,
+            "subThreshold": 26,
+            "moved": 75
+          },
+          "maxSourceMm": 21.989261731505394,
+          "medianSourceMm": 2.0008,
+          "medianTargetMm": 2.5407,
+          "medianStepMm": -5.8327
+        },
+        "continued": {
+          "events": 3270,
+          "debitL": 0.052735059661790734,
+          "creditL": 0.0527350558899343,
+          "relative": 7.152464518948726e-08,
+          "limitingTerm": {
+            "sourceThin": 2038,
+            "bondedOrLowCeiling": 704,
+            "receiverFull": 7,
+            "noDownhillHead": 372,
+            "withinRepose": 73,
+            "subThreshold": 178,
+            "moved": 3270
+          },
+          "maxSourceMm": 50.34530907869339,
+          "medianSourceMm": 4.6597,
+          "medianTargetMm": 6.9734,
+          "medianStepMm": -5.8327
+        },
+        "settled": {
+          "events": 338,
+          "debitL": 0.0006361523177474738,
+          "creditL": 0.0006361531093716622,
+          "relative": 1.244394096062564e-06,
+          "limitingTerm": {
+            "sourceThin": 2029,
+            "bondedOrLowCeiling": 392,
+            "receiverFull": 2,
+            "noDownhillHead": 33,
+            "withinRepose": 3676,
+            "subThreshold": 172,
+            "moved": 338
+          },
+          "maxSourceMm": 21.84642106294632,
+          "medianSourceMm": 7.9658,
+          "medianTargetMm": 4.6,
+          "medianStepMm": -5.8327
+        },
+        "dryReceiver": {
+          "events": 6642,
+          "debitL": 8.13219429338351,
+          "creditL": 8.13219429338351,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 6642
+          },
+          "maxSourceMm": 6.000000052154064,
+          "medianSourceMm": 6.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8327
+        },
+        "thickSource": {
+          "events": 6642,
+          "debitL": 13.778360321372748,
+          "creditL": 13.778360321372748,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 6642
+          },
+          "maxSourceMm": 12.000000104308128,
+          "medianSourceMm": 12.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -5.8327
+        },
+        "frozen": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 5113,
+            "bondedOrLowCeiling": 1529,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 5.179864354431629,
+          "medianSourceMm": 0.23,
+          "medianTargetMm": 0.1095,
+          "medianStepMm": -5.8327
+        },
+        "full": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 5113,
+            "bondedOrLowCeiling": 3,
+            "receiverFull": 1526,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 5.179864354431629,
+          "medianSourceMm": 0.23,
+          "medianTargetMm": 32.3577,
+          "medianStepMm": -5.8327
+        }
+      }
+    },
+    "6": {
+      "edges": 1613,
+      "phases": {
+        "dry": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1613,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.3131
+        },
+        "first": {
+          "events": 3,
+          "debitL": 3.459751605987549e-05,
+          "creditL": 3.459751605987549e-05,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1610,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 3
+          },
+          "maxSourceMm": 1.600372139364481,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.3131
+        },
+        "steady": {
+          "events": 16,
+          "debitL": 0.0001002203207463026,
+          "creditL": 0.00010022008791565895,
+          "relative": 2.3231879714619588e-06,
+          "limitingTerm": {
+            "sourceThin": 1593,
+            "bondedOrLowCeiling": 2,
+            "receiverFull": 0,
+            "noDownhillHead": 2,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 16
+          },
+          "maxSourceMm": 7.164494134485722,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.3131
+        },
+        "squall": {
+          "events": 30,
+          "debitL": 9.615211747586727e-05,
+          "creditL": 9.615197777748109e-05,
+          "relative": 1.4528893367529108e-06,
+          "limitingTerm": {
+            "sourceThin": 1567,
+            "bondedOrLowCeiling": 5,
+            "receiverFull": 1,
+            "noDownhillHead": 10,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 30
+          },
+          "maxSourceMm": 8.275865577161312,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.3131
+        },
+        "easing": {
+          "events": 5,
+          "debitL": 3.31745482981205e-05,
+          "creditL": 3.31745482981205e-05,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1566,
+            "bondedOrLowCeiling": 5,
+            "receiverFull": 1,
+            "noDownhillHead": 10,
+            "withinRepose": 26,
+            "subThreshold": 0,
+            "moved": 5
+          },
+          "maxSourceMm": 9.547747671604156,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.3131
+        },
+        "deep": {
+          "events": 4,
+          "debitL": 7.973937317728997e-06,
+          "creditL": 7.973937317728997e-06,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1563,
+            "bondedOrLowCeiling": 5,
+            "receiverFull": 0,
+            "noDownhillHead": 8,
+            "withinRepose": 32,
+            "subThreshold": 1,
+            "moved": 4
+          },
+          "maxSourceMm": 10.799999348819256,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.3131
+        },
+        "continued": {
+          "events": 28,
+          "debitL": 5.056755617260933e-05,
+          "creditL": 5.0567323341965675e-05,
+          "relative": 4.604348346578509e-06,
+          "limitingTerm": {
+            "sourceThin": 1545,
+            "bondedOrLowCeiling": 15,
+            "receiverFull": 5,
+            "noDownhillHead": 12,
+            "withinRepose": 0,
+            "subThreshold": 8,
+            "moved": 28
+          },
+          "maxSourceMm": 11.935516260564327,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.3131
+        },
+        "settled": {
+          "events": 4,
+          "debitL": 1.532435417175293e-05,
+          "creditL": 1.532444730401039e-05,
+          "relative": 6.077401789098648e-06,
+          "limitingTerm": {
+            "sourceThin": 1542,
+            "bondedOrLowCeiling": 13,
+            "receiverFull": 5,
+            "noDownhillHead": 8,
+            "withinRepose": 38,
+            "subThreshold": 3,
+            "moved": 4
+          },
+          "maxSourceMm": 13.704962097108364,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.3131
+        },
+        "dryReceiver": {
+          "events": 1613,
+          "debitL": 0.5915383957326412,
+          "creditL": 0.5915383957326412,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 1613
+          },
+          "maxSourceMm": 6.000000052154064,
+          "medianSourceMm": 6.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.3131
+        },
+        "thickSource": {
+          "events": 1613,
+          "debitL": 0.94359874362126,
+          "creditL": 0.94359874362126,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 1613
+          },
+          "maxSourceMm": 12.000000104308128,
+          "medianSourceMm": 12.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.3131
+        },
+        "frozen": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1610,
+            "bondedOrLowCeiling": 3,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 1.600372139364481,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -3.3131
+        },
+        "full": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 1610,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 3,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 1.600372139364481,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 19.6387,
+          "medianStepMm": -3.3131
+        }
+      }
+    },
+    "7": {
+      "edges": 292,
+      "phases": {
+        "dry": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 292,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 0.0,
+          "medianSourceMm": 0.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.0715
+        },
+        "first": {
+          "events": 32,
+          "debitL": 0.00040327650494873527,
+          "creditL": 0.00040327645838260655,
+          "relative": 1.154694809851405e-07,
+          "limitingTerm": {
+            "sourceThin": 259,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 1,
+            "moved": 32
+          },
+          "maxSourceMm": 2.6100880932062864,
+          "medianSourceMm": 0.2029,
+          "medianTargetMm": 0.1886,
+          "medianStepMm": -7.0715
+        },
+        "steady": {
+          "events": 117,
+          "debitL": 0.00028595267795026306,
+          "creditL": 0.00028595305047929287,
+          "relative": 1.302764612956207e-06,
+          "limitingTerm": {
+            "sourceThin": 164,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 3,
+            "withinRepose": 2,
+            "subThreshold": 6,
+            "moved": 117
+          },
+          "maxSourceMm": 8.452465757727623,
+          "medianSourceMm": 1.0655,
+          "medianTargetMm": 0.9868,
+          "medianStepMm": -7.0715
+        },
+        "squall": {
+          "events": 232,
+          "debitL": 0.0003491754177957773,
+          "creditL": 0.0003491750452667475,
+          "relative": 1.0668821767732427e-06,
+          "limitingTerm": {
+            "sourceThin": 10,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 4,
+            "withinRepose": 23,
+            "subThreshold": 23,
+            "moved": 232
+          },
+          "maxSourceMm": 8.520219475030899,
+          "medianSourceMm": 2.2274,
+          "medianTargetMm": 3.1476,
+          "medianStepMm": -7.0715
+        },
+        "easing": {
+          "events": 25,
+          "debitL": 8.169030770659447e-05,
+          "creditL": 8.169040083885194e-05,
+          "relative": 1.1400649609678326e-06,
+          "limitingTerm": {
+            "sourceThin": 10,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 5,
+            "withinRepose": 252,
+            "subThreshold": 0,
+            "moved": 25
+          },
+          "maxSourceMm": 8.128019981086254,
+          "medianSourceMm": 2.1884,
+          "medianTargetMm": 3.1739,
+          "medianStepMm": -7.0715
+        },
+        "deep": {
+          "events": 2,
+          "debitL": 1.5376135706901552e-07,
+          "creditL": 1.5376135706901552e-07,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 9,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 3,
+            "withinRepose": 269,
+            "subThreshold": 9,
+            "moved": 2
+          },
+          "maxSourceMm": 5.590362008661032,
+          "medianSourceMm": 2.1348,
+          "medianTargetMm": 3.1252,
+          "medianStepMm": -7.0715
+        },
+        "continued": {
+          "events": 125,
+          "debitL": 0.0003845596220344305,
+          "creditL": 0.0003845597617328167,
+          "relative": 3.6326847180408944e-07,
+          "limitingTerm": {
+            "sourceThin": 7,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 107,
+            "withinRepose": 22,
+            "subThreshold": 31,
+            "moved": 125
+          },
+          "maxSourceMm": 11.071915738284588,
+          "medianSourceMm": 4.0123,
+          "medianTargetMm": 8.4372,
+          "medianStepMm": -7.0715
+        },
+        "settled": {
+          "events": 170,
+          "debitL": 0.00028376253321766854,
+          "creditL": 0.000283762626349926,
+          "relative": 3.2820491269164107e-07,
+          "limitingTerm": {
+            "sourceThin": 7,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 4,
+            "withinRepose": 100,
+            "subThreshold": 11,
+            "moved": 170
+          },
+          "maxSourceMm": 11.177990585565567,
+          "medianSourceMm": 5.342,
+          "medianTargetMm": 4.9515,
+          "medianStepMm": -7.0715
+        },
+        "dryReceiver": {
+          "events": 292,
+          "debitL": 0.168127513024956,
+          "creditL": 0.168127513024956,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 292
+          },
+          "maxSourceMm": 6.000000052154064,
+          "medianSourceMm": 6.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.0715
+        },
+        "thickSource": {
+          "events": 292,
+          "debitL": 0.324884725548327,
+          "creditL": 0.324884725548327,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 0,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 292
+          },
+          "maxSourceMm": 12.000000104308128,
+          "medianSourceMm": 12.0,
+          "medianTargetMm": 0.0,
+          "medianStepMm": -7.0715
+        },
+        "frozen": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 259,
+            "bondedOrLowCeiling": 33,
+            "receiverFull": 0,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 2.6100880932062864,
+          "medianSourceMm": 0.2029,
+          "medianTargetMm": 0.1886,
+          "medianStepMm": -7.0715
+        },
+        "full": {
+          "events": 0,
+          "debitL": 0.0,
+          "creditL": 0.0,
+          "relative": 0.0,
+          "limitingTerm": {
+            "sourceThin": 259,
+            "bondedOrLowCeiling": 0,
+            "receiverFull": 33,
+            "noDownhillHead": 0,
+            "withinRepose": 0,
+            "subThreshold": 0,
+            "moved": 0
+          },
+          "maxSourceMm": 2.6100880932062864,
+          "medianSourceMm": 0.2029,
+          "medianTargetMm": 619.1527,
+          "medianStepMm": -7.0715
+        }
+      }
+    }
+  }
+}

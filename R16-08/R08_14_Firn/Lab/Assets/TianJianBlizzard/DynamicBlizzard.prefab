@@ -1,0 +1,142 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &6535461517818000448
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8126029707117741421}
+  - component: {fileID: 4685552814600091105}
+  - component: {fileID: 7613420420149563645}
+  - component: {fileID: 2785444323093918994}
+  - component: {fileID: 3516167692981792447}
+  - component: {fileID: 4596743152986773445}
+  - component: {fileID: 7685133822123644931}
+  - component: {fileID: 3993326010367905678}
+  m_Layer: 0
+  m_Name: DynamicBlizzard
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8126029707117741421
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6535461517818000448}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &4685552814600091105
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6535461517818000448}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ca1b294ff1d743c4c88ebd4f526c516d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TianJian.Blizzard.WeatherManager
+  preset: {fileID: 11400000, guid: f6bf4fa8d9c0a13408e88da33b58ced5, type: 2}
+  presets:
+  - {fileID: 11400000, guid: c1337246d5ef99d4aa65c15c4ea246dc, type: 2}
+  - {fileID: 11400000, guid: d20f8dcc32e0aec42b18534d7fcf3baf, type: 2}
+  - {fileID: 11400000, guid: ef6d34bbb782c734e8d9ad3a0fcdf725, type: 2}
+  - {fileID: 11400000, guid: f6bf4fa8d9c0a13408e88da33b58ced5, type: 2}
+  focus: {fileID: 0}
+  quality: 1
+  initialFraction: 1
+--- !u!114 &7613420420149563645
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6535461517818000448}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d16382944b8f0fe42bf1193bf03377f4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TianJian.Blizzard.WindField
+--- !u!114 &2785444323093918994
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6535461517818000448}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 58ed78fac5d1c704dab5aadd38411cf9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TianJian.Blizzard.BlizzardAtmosphere
+  flakeMaterial: {fileID: 2100000, guid: b792da5472769ea4096ff5208f59fdd3, type: 2}
+  mistMaterial: {fileID: 2100000, guid: ac8e5dc6030eed34abd0e9fb010a5e6d, type: 2}
+  groundLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+--- !u!114 &3516167692981792447
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6535461517818000448}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd7697e4055a3b94580e2e7d9dfcf734, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TianJian.Blizzard.ThunderAudioSystem
+--- !u!114 &4596743152986773445
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6535461517818000448}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bbe85248b6fd49346a90defbea2699c8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TianJian.Blizzard.StormLightning
+  boltMaterial: {fileID: 2100000, guid: fbd392db7080b724984dbe4766f464bd, type: 2}
+  peakLux: 9000
+--- !u!114 &7685133822123644931
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6535461517818000448}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 82bfe5f021b68e44781cc2988a0e442b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TianJian.Blizzard.SnowSurfaceSystem
+  pauseRecovery: 0
+--- !u!114 &3993326010367905678
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6535461517818000448}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0fa18803cebc36b4daa3a71fe98f6bf4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TianJian.Blizzard.WeatherDebugController
+  visible: 0

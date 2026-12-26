@@ -1,0 +1,36 @@
+#pragma kernel Land
+#include "LipShed.hlsl"
+ByteAddressBuffer Bed;
+#include "BedAccess14.hlsl"
+StructuredBuffer<float2> Prev;
+StructuredBuffer<uint> Ranges;
+StructuredBuffer<uint> Links;
+RWStructuredBuffer<float2> Out;
+RWStructuredBuffer<float> Pending;
+RWStructuredBuffer<float> AcceptedAudit;
+uint Count,StartNode,LandingTick;
+float Auditing,Step,Accumulated;
+float2 WindMetres;
+[numthreads(128,1,1)]
+void Land(uint i:SV_DispatchThreadID){
+    i+=StartNode;
+    if(i>=Count)return;
+    uint dst=Ranges[5*i],first=Ranges[5*i+1],count=Ranges[5*i+2];
+    uint base=Ranges[5*i+3],ring=Ranges[5*i+4],phase=LandingTick%ring,slot=base+phase;
+    float arriving=Pending[slot];
+    Pending[slot]=0;
+    for(uint k=0;k<count;k++){
+        uint pos=3*(first+k),source=Links[pos],delay=Links[pos+1];
+        // The per-link drag integral and flight delay were evaluated on load.
+        float2 overlap=saturate(1-abs(WindMetres)*asfloat(Links[pos+2])/Step);
+        float captured=overlap.x*overlap.y;
+        float bonded=min(Accumulated*.33,SITE_BOND14(source));
+        float released=releasedLipDepth(Prev[source].x,bonded,bedFlags14(source),Step)*(1.-(bedFlags14(source)>>24)/12.);
+        Pending[base+(phase+delay)%ring]+=captured*released;
+    }
+    float2 state=Out[dst];
+    float capacity=asfloat(bedClearance14(dst));
+    float accepted=min(arriving,max(0,capacity-state.x));
+    Out[dst]=float2(state.x+accepted,state.y);
+    if(Auditing>.5)AcceptedAudit[i]+=accepted;
+}

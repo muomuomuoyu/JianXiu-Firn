@@ -1,0 +1,34 @@
+#pragma kernel Sample
+// Diagnostic read-only view over the live indirect draws, after compaction.
+ByteAddressBuffer V,I;
+RWStructuredBuffer<uint> Hits;
+RWByteAddressBuffer Output;
+uint Start,Count,ShortVertex;
+float3 Lo,Hi;
+float3 position(uint id){return asfloat(V.Load3(id*(ShortVertex?24:32)));}
+void writePoint(uint offset,uint id){
+    uint src=id*(ShortVertex?24:32);
+    if(ShortVertex){
+        uint3 t=V.Load3(src+12);
+        float3 n=float3(f16tof32(t.x),f16tof32(t.x>>16),f16tof32(t.y));
+        Output.Store3(offset,V.Load3(src));
+        Output.Store3(offset+12,asuint(n));
+        Output.Store2(offset+24,asuint(float2(f16tof32(t.z),f16tof32(t.z>>16))));
+    }else{
+        Output.Store4(offset,V.Load4(src));
+        Output.Store4(offset+16,V.Load4(src+16));
+    }
+}
+[numthreads(128,1,1)]
+void Sample(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    uint k=Start+i*3;
+    uint3 t=ShortVertex ? k+uint3(0,1,2) : I.Load3(k*4);
+    float3 a=position(t.x),b=position(t.y),c=position(t.z);
+    if(any(min(min(a,b),c)>Hi)||any(max(max(a,b),c)<Lo))return;
+    if(all(a==b)||all(a==c)||all(c==b))return;
+    uint j;InterlockedAdd(Hits[0],1,j);
+    uint v=j*112;
+    Output.Store4(v,uint4(t,k));
+    writePoint(v+16,t.x);writePoint(v+48,t.y);writePoint(v+80,t.z);
+}

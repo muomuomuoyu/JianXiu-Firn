@@ -1,0 +1,308 @@
+#pragma kernel LoadBranches
+#pragma kernel VisibleCrowns
+#pragma kernel Shoots
+#pragma kernel Needles
+#pragma kernel FitCanopy
+#pragma kernel JoinMantles14
+#pragma kernel BladeCoverage14
+float4 Planes[6];
+float3 Eye;
+StructuredBuffer<float4> Trees;
+RWByteAddressBuffer Elements;
+RWStructuredBuffer<uint> Visibility;
+uint PerTree,ShowSnow,GeometricTrees,CrownPage14;
+StructuredBuffer<uint> NearTrees;
+groupshared uint change;
+[numthreads(64,1,1)]
+void VisibleCrowns(uint tree:SV_GroupID,uint lane:SV_GroupIndex){
+    float4 body=Trees[tree];
+    float3 c=body.xyz+float3(0,body.w*.48,0);
+    if(lane==0){
+        float radius=body.w*(Visibility[tree]==1?8.2:7.6)+10.;
+        uint mode=distance(c,Eye)>radius?3:1;
+        // Suppress the entire coarse silhouette for the selected close trees.
+        // Keep the deformed source axes for the loaded 3D shoots.
+        [loop]for(uint slot=0;slot<GeometricTrees;slot++)
+            if(NearTrees[slot]==tree)mode=4;
+        [unroll]for(int f=0;f<6;f++)
+            if(dot(Planes[f],float4(c,1))<-(body.w*.77+.5))mode=2;
+        change=Visibility[tree]==mode?0u:mode;
+        Visibility[tree]=mode;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(change==0)return;
+    for(uint i=lane;i<PerTree;i+=64){
+        // One 4-byte aligned store per quad (six UInt16 elements).
+        // Tree IDs and deformation buffers stay global. Only the vertex
+        // origin of a draw is local to the current page.
+        uint v=((tree%CrownPage14)*PerTree+i)*36u;
+        uint offset=(tree*PerTree+i)*192u;
+        [loop]for(uint s=0;s<4;s++){
+            [unroll]for(uint z=0;z<2;z++){
+                [unroll]for(uint x=0;x<2;x++){
+                    uint j=v+s*9+z*3+x;
+                    bool cut=change==4 || change==2 || (change==3 && s>0 && s<3);
+                    uint3 pair=uint3(j|((j+3u)<<16), (j+1u)*65537u, (j+3u)|((j+4u)<<16));
+                    Elements.Store3(offset,cut?uint3(0,0,0):pair);
+                    offset+=12u;
+                }
+            }
+        }
+    }
+}
+// One thread owns a tuft. Depth and cumulative intercepted / released water
+// equivalents are in metres of loose snow over that tuft's projected area.
+StructuredBuffer<float3> Rest;
+StructuredBuffer<float4> Branch;
+StructuredBuffer<float> Areas;
+RWStructuredBuffer<float4> Ejected;
+RWStructuredBuffer<uint4> TwigIntake14;
+RWStructuredBuffer<float4> Storage;
+RWStructuredBuffer<float3> Remainder;
+RWByteAddressBuffer Surface;
+uint Count,ResetAll;
+float2 Wind;
+float Dt,Incoming,Clock;
+float3 safe(float3 v){return v*rsqrt(max(1.e-14,dot(v,v)));}
+// Retain full world coordinates for the supports. Only normalized directions
+// and atlas coordinates are half-precision (24 bytes per vertex).
+uint coniferHalf2(float2 v){return f32tof16(v.x)|(f32tof16(v.y)<<16);}
+uint3 coniferAttrs(float3 n,float2 uv){
+    return uint3(coniferHalf2(n.xy),coniferHalf2(float2(n.z,0.)),coniferHalf2(uv));
+}
+void put(uint i,float3 p,float3 n,float2 uv){
+    Surface.Store3(i*24,asuint(p));
+    Surface.Store3(i*24+12,coniferAttrs(safe(n),uv));
+}
+[numthreads(128,1,1)]
+void LoadBranches(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    float4 state=0;
+    if(!ResetAll)state=Storage[i];
+    float4 b=Branch[i]; // projected capture, stable depth, phase, shelter tint
+    uint k=5*i;
+    float3 root=Rest[k], tip=Rest[k+2];
+    float2 dir=normalize(tip.xz-root.xz);
+    float speed=length(Wind);
+    float load=saturate(speed/16);
+    float facing=dot(dir,Wind)/max(1,speed);
+    float gust=saturate(load*(.90+.13*sin(b.z+Clock*2.35)+.07*sin(root.z+Clock*4.1)));
+    float caught=b.x*Incoming*(.96-.25*facing*load);
+    // Late impacts wait exactly one physical tick. Camera redraws do
+    // not consume them. Count both pending and returned mass in audit.
+    if(ResetAll)TwigIntake14[i]=0;
+    else if(Dt>0.){
+        uint4 ledger=TwigIntake14[i];
+        caught+=ledger.x*1.e-9/max(.0005,Areas[i]);
+        uint old=ledger.y;
+        ledger.y+=ledger.x;
+        ledger.z+=(ledger.y<old)?1u:0u;
+        ledger.x=0;TwigIntake14[i]=ledger;
+    }
+    float shake=smoothstep(.71,.99,gust)*smoothstep(.66,.97,sin(root.x*3.1+root.z*1.72+Clock*2.35+b.z*.13));
+    float cap=b.y*(1-.61*gust*gust*(.85+.15*abs(facing)))*(1.-.39*shake);
+    float requested=max(0,state.x+caught-cap)*(1-exp(-Dt*(1.7+gust*3.4+shake*6.2)));
+    // Send only whole deposition quanta. Sub-quantum snow stays on
+    // the receiving pad until a later gust can detach it.
+    float volume=floor(requested*Areas[i]*1.e9)*1.e-9;
+    uint allowance=TwigIntake14[i].w;
+    if((allowance&0x80000000u)!=0u)volume=min(volume,(allowance&0x7fffffffu)*1.e-9);
+    float release=Areas[i]>0?volume/Areas[i]:0;
+    // Accumulate the three independent ledgers with compensated sums.
+    // 'precise' prevents FXC from reassociating away the lost low bits.
+    precise float3 carry=0;
+    if(!ResetAll)carry=Remainder[i];
+    precise float3 value=state.xyz;
+    if(Dt>0){
+        precise float3 inc=float3(caught-release,caught,release)-carry;
+        value=state.xyz+inc;
+        carry=(value-state.xyz)-inc;
+    }
+    Remainder[i]=carry;
+    float depth=max(0,value.x);
+    float flex=(.54+.25*sin(b.z))*saturate(length(tip-root)*3.2);
+    float bend=lerp(state.w,depth*flex,1-exp(-Dt*(depth*flex>state.w?3.5:9.)));
+    Storage[i]=float4(depth,value.yz,bend);
+    Ejected[i]=float4(lerp(root,tip,.78)-float3(0,bend,0),volume);
+    if(!ShowSnow){depth=0;bend=0;}
+    float loadRatio=saturate(depth/max(.015,.95*b.y)*(.74+.29*b.w+.16*cos(b.z)));
+    // Each tuft is a curved leader and two hanging lateral branchlets.
+    // The survey pad remains the single owner of caught and shed snow.
+    float3 run=tip-root;
+    float3 side=float3(dir.y,0,-dir.x),up=float3(0,1,0);
+    float width=length(Rest[k+3]-Rest[k+1])*.5;
+    float span=length(run);
+    float hanging=min(.67*span+.58*width,max(.48*width,root.y-Rest[k+4].y));
+    float flow=gust*(.024+.016*sin(root.y*2.7+Clock*2.35)+.013*sin(Clock*4+b.z));
+    float3 move=float3(Wind.x*flow/16.,-bend,Wind.y*flow/16.);
+    float2 scale=float2(1./16.,1./5.);
+    [loop]for(uint spray=0;spray<3;spray++){
+        float f=spray==0?0:(spray==1?-1:1);
+        float angle=b.z*3.13+float(spray)*4.37;
+        float random=sin(angle);
+        float randomB=cos(1.47*angle);
+        // Use the very same three survey knots as WeatherBasin's
+        // tapered wood. A separate hanging arc for the leader used to
+        // place mantle and needles entirely below the physical branch.
+        uint section=i%3u;
+        float3 joint=section<2u?Rest[k+5u]:tip;
+        float3 bearing=joint-root;
+        float3 start=lerp(root,joint,spray==0?0.:.09+.06*random);
+        float3 along=run*(spray==0?1.11+.15*random:.72+.18*randomB)
+            +side*width*(spray==0?.21*randomB:f*(1.22+.43*random));
+        float drop=hanging*(spray==0?.38+.15*randomB:.83+.35*random);
+        float3 azimuth=safe(cross(up,along));
+        float3 upper=safe(cross(along-drop*up,azimuth));
+        // Structural width follows the tree, including while paused. Only
+        // secondary shoots and subpixel needles use a distance fade.
+        float spread=width*(spray==0?.64+.15*random:.48+.16*random)*(.91+.15*randomB);
+        float inclination=(spray==0?.25*random:f*(.54+.35*randomB));
+        float coat=saturate(loadRatio*(spray==0?1.07:.64+.28*randomB));
+        float2 tile=float2(floor(15*coat+frac(b.z*7)),(i+spray*3)%4);
+        uint v=i*36+spray*9;
+        [unroll]for(int j=0;j<3;j++){
+            float u=.5*j,mid=4*u*(1-u);
+            float3 spine=start+along*u+move*(u*u)+side*(mid*width*.16*random);
+            spine.y+=(-drop*(u+.19*mid)+mid*.060*span+u*u*span*(.015+.079*randomB));
+            if(spray==0u){
+                float flexWeight=section==2u?u*u:.12*mid;
+                spine=root+bearing*u+move*flexWeight;
+                // WeatherBasin tapers the structural limb from .0045 H to
+                // .00235 H then .00068 H. The pad knots are ABOVE those
+                // latter centres by .003 H and .004 H. Seat the shared
+                // leader on the bark, not through the axis of the taper.
+                // The first knot at d=.025 is below the trunk attachment.
+                float taper=Trees[i/165u].w;
+                // Project d=.025 onto the actual trunk-to-fork taper.
+                // Its downward arc has already fallen by a fraction of
+                // the height at d=.314. Counting that drop a second time
+                // leaves a visible gap over the proximal woody segment.
+                float rootFraction=.025/.314;
+                float keelDrop=rootFraction*(.067*sin(.314*2.4)+.003);
+                float atRoot=.067*sin(.025*2.4)-keelDrop+
+                       .80*lerp(.0045,.00235,rootFraction);
+                float atFork=.86*.00235-.003;
+                float atBud=.82*.00068-.004;
+                float bearingY=section==0u?lerp(atRoot,atFork,u):
+                                section==1u?lerp(atFork,atBud,u):atBud*(1.-u);
+                spine.y+=taper*bearingY;
+            }
+            [unroll]for(int l=0;l<3;l++){
+                float s=l-1;
+                float r=spread*(.48+.65*mid-.33*u);
+                float3 n=upper+azimuth*(s*(.68+.21*mid)+inclination);
+                float3 p=spine+azimuth*s*r;
+                p.y-=r*(abs(s)*(.42+.23*mid)+s*inclination);
+                p+=up*depth*(spray==0?.95:.63)*(1-.68*abs(s))*(.55+.50*mid);
+                put(v+j*3+l,p,n,(tile+.012+.976*float2(.5*l,u))*scale);
+                if(spray==0){
+                    // The upper mound follows the bent spine. Its width and
+                    // length vanish as its receiver unloads. No second stock.
+                    float mass=smoothstep(.012,.062,depth);
+                    float extent=mass*(.48+.24*randomB);
+                    float3 lump=spine+azimuth*extent*(s*r+mid*.06*width*randomB);
+                    float arch=(1.-s*s)*(.67+.26*mid+.19*sin(b.z*1.9+u*5.));
+                    lump.y+=depth*(.59+arch*.92)-extent*r*(s*s*.47+s*inclination);
+                    float3 capN=upper+azimuth*(1.12*s+inclination)+safe(along)*(.43*(2*u-1));
+                    float2 capTile=float2((i*7)%16,4);
+                    put(i*36+27+j*3+l,lump,capN,(capTile+.018+.964*float2(.5*l,u))*scale);
+                }
+            }
+        }
+    }
+}
+
+// Read the actual deformed axis, keeping the secondary twigs attached
+// during load, vibration, unloading, pause, and dry/wet comparisons.
+RWByteAddressBuffer ShootVerts;
+uint VisibleShoots;
+void shootV(uint i,float3 p,float3 n,float2 uv){
+    ShootVerts.Store3(i*32,asuint(p));
+    ShootVerts.Store3(i*32+12,asuint(safe(n)));
+    ShootVerts.Store2(i*32+24,asuint(uv*float2(.0625,.2)));
+}
+float3 deformed(uint k){return asfloat(Surface.Load3(k*24));}
+float3 onBough(uint k,float t){
+    float3 a=deformed(k+1),b=deformed(k+4),c=deformed(k+7);
+    // The canopy surface includes the *top* of the snow. Subtract
+    // that exact lift before attaching woody branches. Only load bending
+    // and wind can move the skeleton as the storm starts or stops.
+    float coat=ShowSnow?max(0.,Storage[k/36u].x)*(k%36u==0u?.95:.63):0.;
+    a.y-=.55*coat;b.y-=1.05*coat;c.y-=.55*coat;
+    float3 control=2.*b-.5*(a+c);
+    return lerp(lerp(a,control,t),lerp(control,c,t),t);
+}
+[numthreads(64,1,1)]
+void Shoots(uint id:SV_DispatchThreadID){
+    if(id>=15840u)return;
+    if(id>=VisibleShoots){
+        [loop]for(uint v=0;v<43;v++)shootV(id*43+v,float3(0,0,0),float3(0,1,0),float2(0,0));
+        return;
+    }
+    uint shoot=id%8u;
+    bool detailed=id<GeometricTrees*1320u;
+    uint i=NearTrees[id/1320u]*165u+(id/8u)%165u;
+    uint k=i*36u+(shoot<4?0u:(shoot%2+1)*9u);
+    float4 branch=Branch[i];
+    float snow=ShowSnow?Storage[i].x:0;
+    float phase=branch.z*7.8+shoot*2.39;
+    float a=sin(phase),b=cos(.71*phase);
+    float t=shoot<4?.13+.235*shoot+.046*b:.28+.42*float((shoot-4)/2)+.087*b;
+    float3 up=float3(0,1,0);
+    float3 run=onBough(k,.96)-onBough(k,.02);
+    float3 direction=safe(run);
+    float3 lateral=safe(cross(up,direction));
+    float signum=shoot<4u?(shoot%2?1:-1):(shoot<6u?-1:1);
+    float width=length(deformed(k+3)-deformed(k+5))*.5;
+    float extent=length(run);
+    float size=clamp(.86*width+.33*extent,.067,.50);
+    float3 root=onBough(k,t);
+    float fade=detailed?1.:1.-smoothstep(13.,22.,distance(Eye,root));
+    size*=fade;
+    float3 along=(direction*(.59+.30*a)+lateral*(signum*(.88+.25*b)))*size;
+    float load=saturate(snow*.95/max(.012,branch.y));
+    float fall=(.23+.24*a+.28*load+.08*b)*size;
+    float3 axis=safe(cross(up,along));
+    float3 normal=safe(cross(along-fall*up,axis));
+    float coat=saturate(load*(.57+.23*b+.24*branch.w));
+    float scale=size*(.44+.12*b)*lerp(.72,1.,smoothstep(4.,12.,distance(Eye,root)));
+    uint v=id*43;
+    [unroll]for(uint plane=0;plane<2;plane++){
+        float3 across=plane?safe(axis*.52+normal*signum*.85):axis;
+        float3 face=plane?safe(normal*.52-axis*signum*.85):normal;
+        float2 tile=float2(floor(15*coat*(plane?.44:.97)+frac(phase)),(i+shoot+plane)%4);
+        [unroll]for(uint j=0;j<3;j++){
+            float u=.5*j,mid=4*u*(1-u);
+            float3 p=root+along*u-up*(fall*u+(.083+.056*load+.032*b)*mid*size)+axis*(.106*a*mid*size);
+            [unroll]for(uint q=0;q<3;q++){
+                float s=float(q)-1;
+                float r=detailed?0.:scale*(.55+.53*mid-.095*u);
+                float3 pt=p+r*(s*across-normal*.37*s*s);
+                shootV(v+9*plane+3*j+q,pt,face+across*(s*.62),tile+.016+.968*float2(q*.5,u));
+            }
+        }
+    }
+    // A convex, broken cap. Its rounded edges curl down into the
+    // needle fan. At zero load the patch is exactly degenerate.
+    // Close sprigs carry closed volumes directly on the needle forks.
+    if(detailed){
+        [loop]for(uint j=18;j<43;j++)shootV(v+j,root,up,float2(0,0));
+        return;
+    }
+    float full=smoothstep(.007,.039,snow*(.92+.40*a));
+    float2 tile=float2((i*3+shoot*7)%16,4);
+    [unroll]for(uint row=0;row<5;row++){
+        float u=row*.25,mid=4*u*(1-u);
+        float3 spine=root+along*u-up*(fall*u+.10*mid*size)+axis*(.095*a*mid*size);
+        [unroll]for(uint q=0;q<5;q++){
+            float s=float(q)*.5-1.;
+            float r=full*scale*(.63+.44*mid-.17*u)*(.81+.22*b);
+            float arch=max(0,1-s*s);
+            float h=min(.161*size,snow*.96)*full*(.93+.18*cos(phase+u*6.+s*4.));
+            float3 pt=spine+axis*r*s+up*(h*(.27+mid*.68+arch*.48)-r*s*s*.67);
+            float3 n=normal+axis*(s*1.72)+direction*((2*u-1)*.84);
+            shootV(v+18+5*row+q,pt,n,tile+.02+.96*float2(.25*q,u));
+        }
+    }
+}
+#include "NeedleGeometry.hlsl"

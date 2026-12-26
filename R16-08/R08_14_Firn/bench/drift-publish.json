@@ -1,0 +1,16 @@
+{
+  "first": {
+    "vertices": 14673,
+    "maxComponentError": 1.5287329877211597e-05,
+    "maxChordDeg": 0.0014885956458241918,
+    "unchangedPositionAndTags": true,
+    "fp32Identical": true
+  },
+  "deep": {
+    "vertices": 16211,
+    "maxComponentError": 1.5287464486535285e-05,
+    "maxChordDeg": 0.0014720984100258059,
+    "unchangedPositionAndTags": true,
+    "fp32Identical": true
+  }
+}

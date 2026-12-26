@@ -1,0 +1,11 @@
+ROSLYN PASS
+DriftingLanding  4
+LipLanding  1
+SnowMPM  26
+SnowMPM JX_GRID_TAIL14 26
+MeshClimate  32
+MeshClimate JX_DIRECT_AGE14 32
+SnowSolid  53
+SnowSolid JX_SHARED_NODES 53
+CanopySnow  7
+DX11 PASS 234

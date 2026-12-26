@@ -1,0 +1,246 @@
+// A gravity-up free surface on surveyed, connected bearings.
+// Inventory and interpolated precipitation times are read at every weather update.
+#pragma kernel ResolveBearingGrid
+#pragma kernel BlurBearingX
+#pragma kernel FormBearingGrid
+#pragma kernel FormBearingTangents
+#pragma kernel FormBearing
+ByteAddressBuffer BearingGrid, BearingRows, Samples;
+StructuredBuffer<float2> Stock;
+ByteAddressBuffer Sills;
+RWByteAddressBuffer Vertex, ModifiedVertices;
+RWStructuredBuffer<float4> GridValues;
+RWStructuredBuffer<float2> Filtered;
+RWStructuredBuffer<float4> FreeTops;
+uint StartNode, Count;
+float Blend, StockStep;
+
+// A surveyed support begins to influence reconstruction over the same thin-pack
+// interval used for the resolved surface. A single near-dry cell must not
+// connect an entire filter arm, or rotate a vertex tangent in one weather tick.
+float bearingWeight(float depth){return smoothstep(.0055,.008,depth);}
+
+float buriedStepWeight(float floorA,float floorB,float depthA,float depthB){
+    float room=.36*StockStep+.9*min(depthA,depthB)-abs(floorB-floorA);
+    return smoothstep(0,.12*StockStep,room);
+}
+
+uint shifted(uint id,int dx,int dz){
+    uint3 location=BearingGrid.Load3(id*96+84);
+    int width=location.z&65535, height=location.z>>16;
+    dx=clamp(dx,-int(location.x),width-1-int(location.x));
+    dz=clamp(dz,-int(location.y),height-1-int(location.y));
+    return uint(int(id)+dx+dz*width);
+}
+[numthreads(128,1,1)]
+void ResolveBearingGrid(uint id:SV_DispatchThreadID){
+    if(id>=Count)return;
+    uint at=id*96;
+    float2 inventory=0;
+    [unroll]for(uint j=0;j<6;j++){
+        uint weights=BearingGrid.Load(at+48+j*4);
+        uint2 donors=BearingGrid.Load2(at+j*8);
+        inventory+=f16tof32(weights&65535)*Stock[donors.x]+f16tof32(weights>>16)*Stock[donors.y];
+    }
+    float depth=lerp(inventory.y,inventory.x,Blend), floorHeight=asfloat(BearingGrid.Load(at+72));
+    uint support=depth>.0055?BearingGrid.Load(at+80):0;
+    // Keep the funded survey ID in the cached field. The filter reads each
+    // neighbouring certificate with its depth and floor in one vector fetch.
+    GridValues[id]=float4(support?floorHeight+depth:0,float(support),depth,floorHeight);
+}
+
+// Normalized convolution is restricted to a continuous funded bearing.
+// A void or an abrupt, unburied riser stops a filter arm in either direction.
+float2 accumulateBearing(uint id,bool vertical){
+    float4 centre=GridValues[id];
+    if(centre.y<=0)return 0;
+    // The optical free surface rounds over a wider seated contact as the local
+    // pack fills. The maximum radius limits both fetches and lateral reach.
+    float inset=asfloat(BearingGrid.Load(id*96+76));
+    float packSigma=lerp(1.55,5.6,smoothstep(.008,.100,centre.z));
+    float sigma=lerp(2.3,packSigma,smoothstep(.012,.056,inset));
+    int extent=min(16,(int)ceil(2.8*sigma));
+    float firstWeight=exp(-.5/(sigma*sigma)), ratioStep=firstWeight*firstWeight;
+    uint3 location=BearingGrid.Load3(id*96+84);
+    int width=location.z&65535, size=vertical?int(location.z>>16):width;
+    int index=vertical?int(location.y):int(location.x), stride=vertical?width:1;
+    float2 result=vertical?Filtered[id]:float2(centre.x,1);
+    for(int sign=-1;sign<=1;sign+=2){
+        float4 previous=centre;
+        int reachCells=min(extent,sign<0?index:size-index-1);
+        float weight=firstWeight, ratio=firstWeight*ratioStep, pathWeight=1;
+        for(int step=1;step<=reachCells;step++){
+            uint c=uint(int(id)+sign*step*stride);
+            float4 next=GridValues[c];
+            // A receiver may join a raised neighbour only as deep as the
+            // shallower stock physically buries the elevation change.
+            if(next.y!=centre.y)break;
+            float crossing=buriedStepWeight(previous.w,next.w,previous.z,next.z);
+            if(crossing<=0)break;
+            pathWeight=min(pathWeight,min(crossing,bearingWeight(next.z)));
+            result+=(vertical?Filtered[c]:float2(next.x,1))*(weight*pathWeight);
+            weight*=ratio;
+            ratio*=ratioStep;
+            previous=next;
+        }
+    }
+    return result;
+}
+[numthreads(128,1,1)]
+void BlurBearingX(uint id:SV_DispatchThreadID){
+    if(id>=Count)return;
+    // Keep the lateral weight for the subsequent normalized 2-D filter.
+    Filtered[id]=accumulateBearing(id,false);
+}
+[numthreads(128,1,1)]
+void FormBearingGrid(uint id:SV_DispatchThreadID){
+    if(id>=Count)return;
+    float2 sum=accumulateBearing(id,true);
+    float4 v=GridValues[id];
+    if(v.y<=0){float tag=float(BearingGrid.Load(id*96+80));FreeTops[id]=float4(v.w,v.z,-tag,v.w);return;}
+    float rise=clamp(sum.x/max(1e-9,sum.y)-v.w,.55*v.z,1.5*v.z);
+    float run=asfloat(BearingGrid.Load(id*96+76)), radius=clamp(.82*v.z,.002,.095);
+    float t=saturate(run/radius);
+    // A thin contact feather meets the collision lip at finite slope.
+    // The stock farther inboard forms the rounded top of a seated lobe.
+    float contactRoll=t*sqrt(3.-2.*t);
+    float roundedRoll=sqrt(t*(2.-t));
+    float roll=lerp(contactRoll,roundedRoll,smoothstep(.12,.42,t));
+    float drawnHeight=v.w+rise*roll;
+    // Estimate the tangent on the same connected bed as the geometry.
+    // Keep the sharp support discontinuity at the lip in the estimate.
+    float meanHeight=sum.y>0?sum.x/sum.y:v.w;
+    FreeTops[id]=float4(drawnHeight,v.z,v.y,lerp(drawnHeight,meanHeight,t));
+}
+float tangentWeight(uint c,uint neighbour){
+    float4 a=FreeTops[c], b=FreeTops[neighbour];
+    if(c==neighbour || a.z<=0 || a.z!=b.z)return 0;
+    float floorA=asfloat(BearingGrid.Load(c*96+72)), floorB=asfloat(BearingGrid.Load(neighbour*96+72));
+    return min(bearingWeight(b.y),buriedStepWeight(floorA,floorB,a.y,b.y));
+}
+float bedTangent(uint c,int x,int z){
+    uint left=shifted(c,-x,-z),right=shifted(c,x,z);
+    float4 a=FreeTops[left], b=FreeTops[right];
+    float wl=tangentWeight(c,left), wr=tangentWeight(c,right);
+    float mid=FreeTops[c].w;
+    return ((mid-a.w)*wl+(b.w-mid)*wr)/(max(1.,wl+wr)*.3*StockStep);
+}
+[numthreads(128,1,1)]
+void FormBearingTangents(uint id:SV_DispatchThreadID){
+    if(id>=Count)return;
+    // The blur buffer is dead here. Reuse it so every sampled terrain
+    // tangent is evaluated once per weather update instead of per vertex.
+    Filtered[id]=float2(bedTangent(id,1,0),bedTangent(id,0,1));
+}
+#include "ThinBearing.hlsl"
+[numthreads(128,1,1)]
+void FormBearing(uint lane:SV_DispatchThreadID){
+    uint row=StartNode+lane;
+    if(row>=Count)return;
+    uint at=row*48, id=BearingRows.Load(at), dest=id*32;
+    // The local relief solution already limited these tiny shelves.
+    // The coarser sheet has no bearing across a carved recess.
+    if(((Sills.Load((id>>2)*4)>>((id&3)*8))&255u)<255u){
+        ModifiedVertices.Store(id*4,0u);
+        return;
+    }
+    uint4 cells=BearingRows.Load4(at+4);
+    float4 weights=asfloat(BearingRows.Load4(at+20));
+    float3 free=0;
+    float2 slopes=0;
+    [unroll]for(uint k=0;k<4;k++){
+        uint c=cells[k];
+        float funded=FreeTops[c].z>0?weights[k]*bearingWeight(FreeTops[c].y):0;
+        free.xy+=funded*FreeTops[c].xy;
+        free.z+=funded;
+        slopes+=funded*Filtered[c];
+    }
+    free.y/=max(1e-8,free.z);
+    slopes/=max(1e-8,free.z);
+    float2 geom=asfloat(BearingRows.Load2(at+36));
+    // Outside corners have no snow. Close their share of the interpolation
+    // at the surveyed local floor, so a dry sill cannot pull this rim up.
+    free.x+=(1.-free.z)*geom.x;
+    float ceiling=asfloat(BearingRows.Load(at+44));
+    float span=max(0.,-ceiling);if(span>0.)ceiling=3.4028234e38;
+    float3 bottom=asfloat(Samples.Load3(id*120)), baseNormal=asfloat(Samples.Load3(id*120+16));
+    float3 old=asfloat(Vertex.Load3(dest)), oldN=asfloat(Vertex.Load3(dest+12));
+    float2 cover=asfloat(Vertex.Load2(dest+24));
+    float optical=cover.y*(cover.x<0?saturate(-cover.x-1):1);
+    uint4 local=Samples.Load4(id*120+32);
+    float4 shares=asfloat(Samples.Load4(id*120+48));
+    float2 stock=0;
+    [unroll]for(uint j=0;j<4;j++)stock+=shares[j]*Stock[local[j]];
+    float own=lerp(stock.y,stock.x,Blend);
+    // An aligned receiver can carry stock even if a nearly tangent facet
+    // measures very little optical contact. Use only its own receiver shares.
+    float3 top=float3(bottom.x,clamp(free.x,bottom.y,max(ceiling,bottom.y)),bottom.z);
+    float transferDistance=length(top-old);
+    float localDepth=max(optical,max(0,old.y-bottom.y));
+    localDepth=max(localDepth,own*saturate(1.5*baseNormal.y));
+    // Scale the handoff by the proposed displacement. For fixed input
+    // geometry a change in local evidence alone can move the surface at
+    // most six times that change. The 1 mm floor retains the short-span ramp.
+    const float inverseTransferGain=1.0/6.0;
+    float evidence=saturate(localDepth/max(.001,transferDistance*inverseTransferGain));
+    float supportedDepth=free.x-bottom.y;
+    // Certified overlapping sheets share one gravity-up surface once the seated
+    // pack grows by a survey cell. Blending each sheet's separately capped
+    // height over centimetres leaves steep triangular hollows in buried laps.
+    float transition=clamp(.3*StockStep,.0025,.0385);
+    float gate=geom.y*smoothstep(.0055,.0055+transition,free.y)*smoothstep(-.003,.004,supportedDepth)
+               *evidence*saturate(1.75*free.z);
+    ModifiedVertices.Store(id*4,asuint(gate));
+    if(span>0. && gate<=0.){
+        float film=thinBearingRise(cells,weights,own,span);
+        float newY=bottom.y+film;
+        if(film>0. && newY>old.y){
+            // A submerged original receiver can occupy at most span. Only its remainder reaches this top.
+            float rise=newY-bottom.y;
+            Vertex.Store3(dest,asuint(float3(bottom.x,newY,bottom.z)));
+            Vertex.Store2(dest+24,asuint(float2(-1.-saturate(baseNormal.y),rise)));
+        }
+    }
+    if(gate<=0)return;
+    float3 newPosition=lerp(old,top,gate);
+    float3 tangentNormal=normalize(float3(-slopes.x,1,-slopes.y));
+    float normalWeight=geom.y*evidence*free.z*smoothstep(.0055,.012,free.y)
+                     *smoothstep(.49,.89,dot(tangentNormal,oldN));
+    float3 normal=normalize(lerp(oldN,tangentNormal,max(gate,normalWeight)));
+    float rise=max(0,newPosition.y-bottom.y);
+    float contact=lerp(optical,max(0,dot(newPosition-bottom,baseNormal)),gate);
+    // The close-up bake casts upward from this exact source vertex. If a
+    // merged bearing emerges above a real intervening tile, snow below that
+    // opaque surface cannot contribute to the newly exposed optical layer.
+    // First-hit clearance can end at the underside of an overlapped support.
+    // The shared survey also estimates the outer bearing elevation at this XZ.
+    // Both constraints apply only where a vertical crossing is certified.
+    float clearance=asfloat(Samples.Load(id*120+92));
+    // A 1.2 m search with no hit stores its full search distance.
+    if(clearance>0 && clearance<1.2 && all(newPosition.xz==bottom.xz) && newPosition.y>bottom.y+clearance)
+        contact=min(contact,max(0,newPosition.y-max(bottom.y+clearance,geom.x)));
+    Vertex.Store3(dest,asuint(newPosition));Vertex.Store3(dest+12,asuint(normal));
+    Vertex.Store2(dest+24,asuint(float2(-1-saturate(contact/max(1e-7,rise)),rise)));
+}
+
+#pragma kernel RepairBearingFaces
+RWBuffer<uint> Args;
+RWByteAddressBuffer VisibleFaces;
+
+bool isBearing(uint id){
+    return ModifiedVertices.Load(id*4)!=0;
+}
+[numthreads(128,1,1)]
+void RepairBearingFaces(uint id:SV_DispatchThreadID){
+    if(id>=Args[0]/3)return;
+    uint3 t=VisibleFaces.Load3(id*12);
+    if(!isBearing(t.x)&&!isBearing(t.y)&&!isBearing(t.z))return;
+    float3 a=asfloat(Vertex.Load3(t.x*32)), b=asfloat(Vertex.Load3(t.y*32)), c=asfloat(Vertex.Load3(t.z*32));
+    float3 normal=asfloat(Vertex.Load3(t.x*32+12))+asfloat(Vertex.Load3(t.y*32+12))+asfloat(Vertex.Load3(t.z*32+12));
+    if(dot(cross(b-a,c-a),normal)<0)VisibleFaces.Store3(id*12,t.xzy);
+}
+
+#pragma kernel ClearLayerShift
+#pragma kernel MeasureLayerOrder
+#pragma kernel ApplyLayerOrder
+#include "LayerOrder.hlsl"

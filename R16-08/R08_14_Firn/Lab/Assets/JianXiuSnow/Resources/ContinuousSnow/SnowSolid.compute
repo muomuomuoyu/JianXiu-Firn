@@ -1,0 +1,3994 @@
+#pragma kernel PublishRoof14
+#pragma kernel ContinueApron14
+#pragma kernel JoinApron14
+#pragma kernel SettleToe14
+#pragma kernel Obstacle14
+#pragma kernel BridgeNose14
+#pragma kernel BankFlight
+#pragma kernel YieldAB
+#pragma kernel YieldBA
+#pragma kernel FuseAB
+#pragma kernel FuseBA
+#pragma kernel SlumpAB
+#pragma kernel SlumpBA
+#pragma kernel TimberSeat14
+#pragma kernel RoofX
+#pragma kernel RoofZ
+#pragma kernel RecordDrift
+#pragma kernel CarryDrift
+#pragma kernel BendCharge
+#pragma kernel BendSettle
+#pragma kernel SampleGraph
+#pragma kernel ResetDrops
+#pragma kernel ScatterDrops
+#pragma kernel SettleDrops
+#pragma kernel BridgeX
+#pragma kernel BridgeZ
+#pragma kernel SettleFlight
+#pragma kernel PoolConnectedFlight
+#pragma kernel Landing
+#pragma kernel PlinthAB
+#pragma kernel PlinthBA
+#pragma kernel FairAB
+#pragma kernel FairBA
+#pragma kernel WideAB
+#pragma kernel WideBA
+#pragma kernel RelaxAB
+#pragma kernel RelaxBA
+#pragma kernel ResetBanks
+#pragma kernel Surface
+#pragma kernel FlightTangentControl14
+#pragma kernel PublishFoot
+#pragma kernel AttachCourt14
+#pragma kernel SettleApron14
+#pragma kernel FinalBankNormals14
+#pragma kernel Contour
+#pragma kernel CloseRim
+#pragma kernel DriftShoulder14
+#pragma kernel BankSpread14
+#pragma kernel BankCommit14
+#pragma kernel FitCrest14
+#pragma kernel ApplyCrest14
+#pragma kernel CrestFrame14
+#pragma kernel CommitCrestFrame14
+#pragma multi_compile_local __ JX_SHARED_NODES
+#include "SampleStock14.hlsl"
+#include "SnowPath14.hlsl"
+
+// Each chart selects a single supporting stratum in world metres. Cells do
+// not store snow. All geometry is reconstructed from one published tick.
+// The streamed hall reuses the 16-byte request/grid buffer after
+// transport. Call sites use the original 52-byte virtual record. Only
+// a verified relative-link chart uses 40 bytes. Both retain all 32 bits
+// of every floating point, material tag and receiver word.
+#if defined(JX_SHARED_NODES)
+StructuredBuffer<uint4> SharedSurvey14;
+uint PackedLinks14;
+uint fetch14(uint offset){return SharedSurvey14[offset>>4][(offset>>2)&3u];}
+uint readWord14(uint offset){
+    if(PackedLinks14!=0u){
+        uint row=offset/52u;
+        uint field=offset-52u*row;
+        // Only flags and seat are scalar fields.
+        offset=row*40u+(field==48u?36u:field);
+    }
+    return fetch14(offset);
+}
+uint4 readQuad14(uint offset){
+    if(PackedLinks14!=0u){
+        uint row=offset/52u;
+        uint field=offset-52u*row;
+        offset=row*40u+field;
+        if(field==32u){
+            uint v=fetch14(offset);
+            return uint4(row-(v&1u),row+((v>>1)&1u),row-((v>>2)&32767u),row+(v>>17));
+        }
+    }
+    uint lane=(offset>>2)&3u;
+    uint4 a=SharedSurvey14[offset>>4];
+    if(lane==0u)return a;
+    uint4 b=SharedSurvey14[(offset>>4)+1u];
+    if(lane==1u)return uint4(a.yzw,b.x);
+    if(lane==2u)return uint4(a.zw,b.xy);
+    return uint4(a.w,b.xyz);
+}
+uint3 readTriple14(uint offset){return readQuad14(offset).xyz;}
+#else
+ByteAddressBuffer Nodes;
+uint readWord14(uint offset){return Nodes.Load(offset);}
+uint4 readQuad14(uint offset){return Nodes.Load4(offset);}
+uint3 readTriple14(uint offset){return Nodes.Load3(offset);}
+#endif
+ByteAddressBuffer Cuts;
+StructuredBuffer<float2> Stock;
+RWByteAddressBuffer Output;
+
+// Source and destination never alias. Position and optical payload remain
+// bit exact. Only published normals may use signed normalized components.
+StructuredBuffer<uint> RoofSource14;
+RWByteAddressBuffer RoofDraw14;
+uint RoofCount14,RoofStride14;
+[numthreads(128,1,1)]
+void PublishRoof14(uint i:SV_DispatchThreadID){
+    if(i>=RoofCount14)return;
+    uint src=RoofSource14[i]*32u;
+    if(RoofStride14==28u){
+        uint v=i*28u;
+        uint3 q=asuint((int3)round(clamp(asfloat(Output.Load3(src+12u)),-1.,1.)*32767.))&65535u;
+        RoofDraw14.Store3(v,Output.Load3(src));
+        RoofDraw14.Store2(v+12u,uint2(q.x|(q.y<<16),q.z));
+        RoofDraw14.Store2(v+20u,Output.Load2(src+24u));
+        return;
+    }
+    RoofDraw14.Store4(i*32u,Output.Load4(src));
+    RoofDraw14.Store4(i*32u+16u,Output.Load4(src+16u));
+}
+
+
+RWByteAddressBuffer A;
+// In the shared survey variant both depth arrays occupy disjoint
+// ranges of the court vertex stream. One UAV avoids aliasing two views
+// of the same raw buffer. The offline solver retains independent A/B.
+#if defined(JX_SHARED_NODES)
+uint SplitBytes14;
+#define ScratchB14 A
+#else
+RWByteAddressBuffer B;
+#define ScratchB14 B
+static const uint SplitBytes14=0u;
+#endif
+uint N,Edges;
+float FootZ,DeckZ,FlightSide14;
+int HasApron14;
+uint ArchiveSurface14,FlightColumn14;
+float Blend;
+
+float3 anchor(uint k){return asfloat(readTriple14(52*k));}
+float loadA(uint k){return asfloat(A.Load(k*4));}
+float loadB(uint k){return asfloat(ScratchB14.Load(SplitBytes14+k*4));}
+uint kind(uint k){return readWord14(52*k+12)&3;}
+float pitchOf(uint k){return (readWord14(52*k+12)>>24)*.0001;}
+uint4 adjacent(uint k){return readQuad14(52*k+32);}
+void writePoint(uint k,float3 p,float3 n,float edge,float d){
+    Output.Store3(k*32,asuint(p));
+    Output.Store3(k*32+12,asuint(n));
+    Output.Store2(k*32+24,asuint(float2(edge,d)));
+}
+[numthreads(128,1,1)]
+void SampleGraph(uint k:SV_DispatchThreadID){
+    if(k>=N)return;
+    uint4 links=readQuad14(52*k+16);
+    // JXFLGT02 is a stencil of four weighted donors, each with a
+    // signed half-grid offset. Offsets outside the child footprint use
+    // their parent directly. Other charts retain three donors + half2.
+    if(FlightColumn14!=0u){
+        float weighted=0.,weightSum=0.;
+        [unroll]for(uint lane=0;lane<4;lane++){
+            uint packed=links[lane];
+            float weight=packed>>24;
+            uint key=packed&0xfffffu;
+            uint code=(packed>>20)&15u;
+            float2 h=Stock[key];
+            float depth=max(0.,lerp(h.y,h.x,Blend));
+            [branch]if(code>=1u && code<=9u){
+                uint cell=code-1u;
+                float2 offset=(float2(cell%3u,cell/3u)-1.)*(.5*ReceiverPitch);
+                depth=receiverDepth(key,offset,h,Blend);
+            }
+            weighted+=weight*depth;
+            weightSum+=weight;
+        }
+        A.Store(k*4,asuint(weighted/max(1.,weightSum)));
+        return;
+    }
+    float2 off=float2(f16tof32(links.w&65535u),f16tof32(links.w>>16));
+    float result=0,total=0;
+    [unroll]for(uint lane=0;lane<3;lane++){
+        float w=links[lane]>>24;
+        uint key=links[lane]&0xffffff;
+        float2 h=Stock[key];
+        result+=w*(lane==0?receiverDepth(key,off,h,Blend):max(0.,lerp(h.y,h.x,Blend)));
+        total+=w;
+    }
+    A.Store(k*4,asuint(max(0.,result/max(1.,total))));
+}
+// Antisymmetric flux with 4 neighbours. Never take more than a quarter
+// of a cell's contents per bond. Roof roughness is buried progressively;
+// a true step blocks diffusion until both banks meet.
+// Sparse downhill routes. B holds signed rounded increments in 10 nm
+// columns for one sweep, so a transfer has exactly one debit and one credit.
+// No write feeds back into the same dispatch's source pressure.
+ByteAddressBuffer Drops;
+[numthreads(128,1,1)]
+void ResetDrops(uint k:SV_DispatchThreadID){if(k<N)ScratchB14.Store(SplitBytes14+k*4,0u);}
+[numthreads(128,1,1)]
+void ScatterDrops(uint i:SV_DispatchThreadID){
+    uint size;
+    Drops.GetDimensions(size);
+    if(i>=size/36u)return;
+    uint src=Drops.Load(i*36);
+    float d=loadA(src);
+    if(d<=.009)return;
+    int total=0;
+    [unroll]for(uint j=1;j<=8;j++){
+        uint dest=Drops.Load(i*36+j*4);
+        if(src==dest)continue;
+        float reach=length(anchor(src).xz-anchor(dest).xz);
+        float fall=anchor(src).y-anchor(dest).y;
+        float lower=loadA(dest);
+        float tilt=smoothstep(.19,.62,fall/max(reach,.01));
+        float hold=lerp(.020,.008,tilt);
+        float open=1.-smoothstep(.42*fall,fall+.012,lower);
+        float release=max(0.,d-hold)*smoothstep(.0,.030,d-hold);
+        float spare=max(0.,fall+d-lower-.39*reach);
+        float mobile=min(release,spare)*open*lerp(.68,.93,tilt);
+        int amount=(int)round(mobile*12500000.);
+        if(amount>0){ScratchB14.InterlockedAdd(SplitBytes14+dest*4,asuint(amount));total+=amount;}
+    }
+    if(total>0)ScratchB14.InterlockedAdd(SplitBytes14+src*4,asuint(-total));
+}
+[numthreads(128,1,1)]
+void SettleDrops(uint k:SV_DispatchThreadID){
+    if(k<N)A.Store(k*4,asuint(max(0.,loadA(k)+float(asint(ScratchB14.Load(SplitBytes14+k*4)))*1.e-8)));
+}
+
+// A narrow substrate joint can knock out an entire row of coarse snow
+// receivers. Repartition the existing column mass across the measured
+// contact. Each sweep writes only its own interval on a common plane.
+bool joint(uint k,uint axis){
+    uint flags=readWord14(52*k+12);
+    return (flags&64u)!=0 && (flags&(65536u<<axis))!=0;
+}
+uint reachJoint(uint k,uint dir){
+    float h=anchor(k).y;
+    uint node=k,n=0;
+    [loop]for(uint s=1;s<=54;s++){
+        uint q=adjacent(node)[dir];
+        if(q==node||abs(anchor(q).y-h)>.002)break;
+        if(joint(q,dir/2))return min(n,(s-1)/2);
+        node=q;n=min(s,27u);
+    }
+    return n;
+}
+void bridgeJoint(uint k,uint axis){
+    if(k>=N||!joint(k,axis))return;
+    uint left=reachJoint(k,2*axis),right=reachJoint(k,2*axis+1);
+    if(min(left,right)<3)return;
+    uint a=k,b=k;
+    uint l=min(left,9u),r=min(right,9u);
+    [loop]for(uint i=0;i<l;i++)a=adjacent(a)[2*axis];
+    [loop]for(uint j=0;j<r;j++)b=adjacent(b)[2*axis+1];
+    float da=loadA(a),db=loadA(b);
+    if(min(da,db)<.00025)return;
+    float agree=1.-smoothstep(.42,.93,abs(da-db)/max(da,db));
+    uint first=k;
+    [loop]for(uint m=0;m<left;m++)first=adjacent(first)[2*axis];
+    uint n=left+right+1;
+    float delta=0.,pool=0.;
+    uint node=first;
+    [loop]for(uint s=0;s<n;s++){
+        float stock=loadA(node);
+        float f=(float(s)-float(left)+l)/float(l+r);
+        float ease=1.-smoothstep(.28,1.,abs(f*2.-1.));
+        float aim=lerp(stock,lerp(da,db,saturate(f)),ease*agree);
+        float give=aim*smoothstep(0.,min(7.,.5*min(left,right)),float(min(s,n-1-s)));
+        ScratchB14.Store(SplitBytes14+node*4,asuint(aim));
+        delta+=aim-stock;pool+=give;
+        node=adjacent(node)[2*axis+1];
+    }
+    if(pool<.00001)return;
+    float take=delta/pool;
+    if(take>.88)return;
+    node=first;
+    [loop]for(uint u=0;u<n;u++){
+        float w=smoothstep(0.,min(7.,.5*min(left,right)),float(min(u,n-1-u)));
+        A.Store(node*4,asuint(loadB(node)*(1.-take*w)));
+        node=adjacent(node)[2*axis+1];
+    }
+}
+[numthreads(128,1,1)]
+void BridgeX(uint k:SV_DispatchThreadID){bridgeJoint(k,0);}
+[numthreads(128,1,1)]
+void BridgeZ(uint k:SV_DispatchThreadID){bridgeJoint(k,1);}
+
+float exchange(float a,float b,float dh,float dx){
+    float overlap=min(a,b);
+    float mobile=smoothstep(.0008,.029,max(a,b));
+    float relief=smoothstep(.004,.065,overlap);
+    float head=(b-a)+dh*relief;
+    float barrier=smoothstep(.021,.055,abs(dh));
+    float connected=smoothstep(-.012,.025,(dh>0?a:b)-abs(dh));
+    float conduct=lerp(1.,connected,barrier);
+    float impulse=clamp(head*.17,-.218*a,.218*b);
+    return impulse*conduct*(.40+.60*mobile);
+}
+// Long, reciprocal bonds attenuate a buried ridge without a global
+// height blur. A missing intermediate support breaks both directions.
+float diffuse(uint k,bool first){
+    uint4 links=adjacent(k);
+    float v=first?loadA(k):loadB(k);
+    float h=anchor(k).y;
+    float sum=0.;
+    [unroll]for(uint j=0;j<4;j++){
+        uint b=links[j];
+        // A second stride of two suppresses the four-cell periodic
+        // response of the long stencil, with no extra dispatch.
+        uint c=adjacent(b)[j],e=first?adjacent(c)[j]:b,f=first?adjacent(e)[j]:c;
+        if(b==k||c==b||(first&&(e==c||f==e)))continue;
+        float z=first?loadA(f):loadB(f);
+        float dh=anchor(f).y-h;
+        float pack=min(z,v);
+        float a=smoothstep(.002,.047,max(z,v));
+        float low=dh>0.?v:z;
+            float barrier=abs(dh);
+        float relief=smoothstep(.003,.051,pack);
+        float head=z-v+dh*relief;
+        float on=smoothstep(.0,.027,low-barrier+.012);
+        float contact=lerp(1.,on,smoothstep(.022,.076,barrier));
+        // A buried obstacle may relax through snow above it, without
+        // transmitting pressure across an exposed intermediate ridge.
+        float ridge=(first?max(anchor(c).y,max(anchor(b).y,anchor(e).y)):anchor(b).y)-max(h,h+dh);
+        contact*=1.-smoothstep(.009,.051,ridge-pack);
+        sum+=clamp(head*.217,-.225*v,.225*z)*a*contact;
+    }
+    return max(0.,v+sum);
+}
+[numthreads(128,1,1)]
+void WideAB(uint k:SV_DispatchThreadID){if(k<N)ScratchB14.Store(SplitBytes14+k*4,asuint(diffuse(k,true)));}
+[numthreads(128,1,1)]
+void WideBA(uint k:SV_DispatchThreadID){if(k<N)A.Store(k*4,asuint(diffuse(k,false)));}
+// Terrace bonds measure the gap to the higher of two supports. Before
+// closure only the portion able to slide over the lip is mobile. Both
+// ends compute the identical flux with opposite signs.
+float terraceFlux(float a,float b,float dh){
+    float rise=abs(dh);
+    float lower=dh>=0.?a:b;
+    float higher=dh>=0.?b:a;
+    float overlap=lower-rise;
+    float cover=smoothstep(.001,.023,min(a,b));
+    float buried=smoothstep(-.006,.019,overlap);
+    float crest=smoothstep(.008,.045,rise);
+    float grade=b-a+dh*lerp(cover,1.,crest);
+    float slide=smoothstep(.0,.034,overlap+.58*higher)*smoothstep(.001,.008,lower);
+    slide=max(slide,smoothstep(.013,.052,higher)*smoothstep(.001,.006,lower));
+    float mobility=lerp(.66+.34*cover,max(buried,slide),crest);
+    return clamp(.205*grade*mobility,-.221*a,.221*b);
+}
+// Isotropic smoothing needs the two diagonal directions as well as
+// the four axial faces. Both paths around the square must exist. Test
+// reverse connectivity explicitly so debits cannot be one-sided.
+float diagonal14(uint k,uint axis,uint other,float depth,bool first) {
+    uint a=adjacent(k)[axis],b=adjacent(k)[other];
+    if(k==a||k==b)return 0.;
+    uint c=adjacent(a)[other];
+    if(c==a||c==b||c!=adjacent(b)[axis]||kind(c)!=3u)return 0.;
+    if(adjacent(c)[axis^1u]!=b||adjacent(c)[other^1u]!=a||
+            adjacent(a)[axis^1u]!=k||adjacent(b)[other^1u]!=k)return 0.;
+    float h=anchor(k).y,z=anchor(c).y;
+    float sill=max(anchor(a).y,anchor(b).y);
+    float d=first?loadA(c):loadB(c);
+    // A diagonal cannot take a shortcut through a wall or an opening.
+    if(sill>max(h,z)+min(depth,d)||min(anchor(a).y,anchor(b).y)<min(h,z)-.028)return 0.;
+    return terraceFlux(depth,d,z-h);
+}
+float stepGraph(uint k,bool first){
+    uint4 links=adjacent(k);
+    float v=first?loadA(k):loadB(k);
+    float h=anchor(k).y;
+    float add=0.;
+    [unroll]for(uint j=0;j<4;j++){
+        uint b=links[j];
+        float incoming=first?loadA(b):loadB(b);
+        float dh=anchor(b).y-h;
+        add+=(kind(k)==3u?terraceFlux(v,incoming,dh):exchange(v,incoming,dh,pitchOf(k)));
+    }
+    if(kind(k)==3u){
+        float diagonal=0.;
+        [unroll]for(uint side=0;side<4;side++)
+            diagonal+=diagonal14(k,side&1u,2u+(side>>1),v,first);
+        add=.74*add+.26*diagonal;
+    }
+    return max(0.,v+add);
+}
+[numthreads(128,1,1)]
+void RelaxAB(uint k:SV_DispatchThreadID){if(k<N)ScratchB14.Store(SplitBytes14+k*4,asuint(stepGraph(k,true)));}
+[numthreads(128,1,1)]
+void RelaxBA(uint k:SV_DispatchThreadID){if(k<N)A.Store(k*4,asuint(stepGraph(k,false)));}
+
+// Preserve the deposited cross-wind signal before the longitudinal solve.
+// Subtract a wider, same-support mean rather than imposing a wave phase
+// or rotating old snow with the current wind. Charts are row-major, but
+// missing supports must never be reached through a compressed index.
+float sameShelf(uint k,int delta,float d,float3 p,float dx){
+    int other=(int)k+delta;
+    if(other<0||other>=(int)N)return d;
+    float3 q=anchor(other);
+    if(abs(q.y-p.y)>.018 || abs(q.x-p.x-delta*dx)>.15*dx || abs(q.z-p.z)>.15*dx)return d;
+    return loadA(other);
+}
+[numthreads(128,1,1)]
+void RecordDrift(uint k:SV_DispatchThreadID){
+    if(k>=N)return;
+    float d=loadA(k),dx=pitchOf(k);
+    float3 p=anchor(k);
+    float signal=0.;
+    [unroll]for(int i=1;i<=4;i++){
+        int hop=(int)round(float(i)*.205/dx);
+        float a=sameShelf(k,-hop,d,p,dx),b=sameShelf(k,hop,d,p,dx);
+        signal+=clamp(d-a,-.036,.036)+clamp(d-b,-.036,.036);
+    }
+    // Output is temporary until Surface. Avoid another whole-chart buffer.
+    Output.Store2(k*32,asuint(float2(signal*.125,d)));
+    Output.Store2(k*32+24,uint2(0,0));
+}
+float curveEnd(float a,float b,float sa,float sb,float t){
+    return lerp(a,b,t*t*(3.-2.*t))+t*(1.-t)*(sa*(1.-t)-sb*t);
+}
+// One work item per connected profile, as in PoolFlight. Reimburse the
+// entire loaded profile for rounded shoulders, not a few adjacent texels.
+// Otherwise the short apron develops a trough immediately before the rise.
+[numthreads(128,1,1)]
+void CarryDrift(uint k:SV_DispatchThreadID){
+    if(k>=N||adjacent(k).z!=k)return;
+    float dx=pitchOf(k),alpha=1.-exp(-dx/.058);
+    uint n=1,end=k,first=0,last=0,steps=0;
+    float total=loadA(k);
+    [loop]for(uint s=1;s<500;s++){
+        uint b=adjacent(end).w;
+        if(b==end)break;
+        float dh=anchor(b).y-anchor(end).y;
+        if(dh<-.020||dh>.255)return;
+        if(dh>.072){
+            if(first==0)first=s;
+            last=s;steps++;
+        }
+        total+=loadA(b);n++;end=b;
+    }
+    if(n>=500||steps<3||dx*n/steps<.15||dx*n/steps>.63)return;
+    float mean=total/n;
+    if(mean<=.018)return;
+    // The local transition endpoints lie on real wet supports, at least
+    // one complete tangent sample away from a step.
+    // The buried toe reaches the pavement at a different distance in
+    // every column. Use the actual leading run and the available load.
+    // No change in the thin-snow branch, or in the mass correction below.
+    float incoming=loadA(k);
+    float apronStock=.55*mean+.45*incoming;
+    float toeLoad=smoothstep(.029,.125,apronStock);
+    float toeStart=lerp(min(first*dx,.08),max(0.,first*dx-.20),toeLoad);
+    uint pad=min(first,(uint)floor(toeStart/dx+.5));
+    uint tip=min(n-1,first+(uint)round((.225+.053*toeLoad)/dx));
+    uint deck=n-1-min(n-1-last,(uint)round(.08/dx));
+    uint back=last-min(last,(uint)round(.118/dx));
+    float low=0.,high=0.,riseAtTip=0.,riseAtBack=0.,rate=0.,rateBack=0.;
+    float foreBed=0.,rearClear=0.,rearBed=0.;
+    // A pressure limit belongs to both sides of a buried corner.
+    // Bound the available mobile depth by the nearest thin section,
+    // with an allowance that grows gradually with physical distance.
+    float limit=1.;
+    float signal=asfloat(Output.Load(k*32));
+    uint node=k;
+    [loop]for(uint i=0;i<n;i++){
+        float2 saved=asfloat(Output.Load2(node*32));
+        signal=lerp(signal,saved.x,alpha);
+        limit=min(loadA(node),limit+.112*dx);
+        Output.Store(node*32+20,asuint(limit));
+        Output.Store(node*32+8,asuint(signal));
+        float y=anchor(node).y+loadA(node);
+        if(i==pad)low=anchor(node).y+saved.y;
+        if(i==deck)high=anchor(node).y+saved.y;
+        if(i==first)foreBed=anchor(node).y;
+        if(i==last){rearClear=loadA(node);rearBed=anchor(node).y;}
+        if(i==tip||i==back){
+            uint q=adjacent(node).w;
+            float diff=anchor(q).y+loadA(q)-y;
+            if(i==tip){riseAtTip=y;rate=diff;}
+            if(i==back){riseAtBack=y;rateBack=diff;}
+        }
+        node=adjacent(node).w;
+    }
+    // A buried nosing has the least deposit on the entire flight. It
+    // cannot tell us whether the lower side has enough snow to connect.
+    float basal=anchor(k).y;
+    float reach=smoothstep(.040,.068,mean)*smoothstep(.032,.068,riseAtTip-foreBed);
+    reach*=smoothstep(.24,.57,(low-basal)/max(.001,foreBed-basal));
+    float front=kind(k)==2u&&first>pad+2&&tip<last?reach:0.;
+    float rear=kind(end)==2u&&deck>last+4&&back>first?smoothstep(.002,.012,rearClear)*smoothstep(.038,.056,mean):0.;
+    float m0=min(.72*dx,max(.0,rate))*max(1.,float(tip-pad));
+    float m1=min(.72*dx,max(.0,rateBack))*max(1.,float(deck-back));
+    // Only the nosing has to clear the high stone. Enforcing the same
+    // height across the approach borrows from every tread and leaves
+    // a repeated hollow on what would otherwise be a connected slope.
+    float corner=saturate((float(first)-pad)/max(1.,float(tip-pad)));
+    float influence=max(.001,curveEnd(1.,0.,0.,0.,corner));
+    // A buried tread has a moving upstream contact. A horizontal
+    // tangent there concentrates all curvature in the first few rows.
+    // Continue the measured grade into the wet apron and also pay for
+    // that grade in the constraint at the high stone.
+    // A deeply buried riser shares one running grade with the approach.
+    // Avoid reintroducing a short convex hump before the nose. Use the
+    // tangent only to the extent allowed by the wet approach and secant.
+    float incomingGrade=min(lerp(.38,.72,toeLoad)*m0,lerp(.57,.90,toeLoad)*max(0.,riseAtTip-low));
+    float minimum=(foreBed+.007-curveEnd(0.,riseAtTip,incomingGrade,m0,corner))/influence;
+    low=max(minimum,clamp(low,riseAtTip-.83*m0,riseAtTip-.38*m0));
+    m0=min(m0,2.7*max(0.,riseAtTip-low));
+    high=clamp(high,riseAtBack+.36*m1,riseAtBack+.84*m1);
+    // A tangent between the penultimate tread and the far deck can go
+    // through the last stone. Pin the minimum running clearance at the
+    // actual corner and match one derivative on both sides of that knot.
+    float runIn=max(1.,float(last-back)),runOut=max(1.,float(deck-last));
+    float knotT=runIn/(runIn+runOut);
+    float clearance=curveEnd(riseAtBack,high,m1,0.,knotT)-rearBed;
+    float pin=1.-smoothstep(.004,.016,clearance);
+    float crest=rearBed+max(.010,clearance);
+    float gradeIn=max(0.,(crest-riseAtBack)/runIn);
+    float gradeOut=max(0.,(high-crest)/runOut);
+    float rateKnot=2.*gradeIn*gradeOut/max(.00001,gradeIn+gradeOut);
+    // Opposed exponential sweeps follow a deposit through several rows
+    // without coupling the same phase of consecutive treads.
+    float error=0.,weight=0.,room=1.;
+    node=end;
+    limit=1.;
+    float smoothSignal=asfloat(Output.Load(node*32+8));
+    [loop]for(uint j=0;j<n;j++){
+        uint i=n-1-j;
+        float d=loadA(node),bed=anchor(node).y;
+        smoothSignal=lerp(smoothSignal,asfloat(Output.Load(node*32+8)),alpha);
+        float goal=bed+d;
+        if(i<=tip){
+            float t=saturate((float(i)-pad)/max(1.,float(tip-pad)));
+            float extension=min(0.,(float(i)-pad)/max(1.,float(tip-pad)));
+            goal=lerp(goal,curveEnd(low,riseAtTip,incomingGrade,m0,t)+incomingGrade*extension,front);
+        }
+        if(i>=back){
+            float t=saturate((float(i)-back)/max(1.,float(deck-back)));
+            float y=curveEnd(riseAtBack,high,m1,0.,t);
+            float contact=i<last?curveEnd(riseAtBack,crest,min(2.*gradeIn,max(0.,rateBack))*runIn,rateKnot*runIn,(float(i)-back)/runIn)
+                                :curveEnd(crest,high,rateKnot*runOut,0.,saturate((float(i)-last)/runOut));
+            goal=lerp(goal,lerp(y,contact,pin),rear);
+        }
+        float taper=smoothstep(.012,.148,min(i,j)*dx);
+        limit=min(d,limit+.112*dx);
+        float mobile=min(limit,asfloat(Output.Load(node*32+20)));
+        float response=smoothstep(.018,.089,mean)*smoothstep(.001,.026,mobile);
+        // Select stronger relief where mobile powder occupies the whole
+        // profile. The column-wide correction below pays for every crest.
+        float mobility=lerp(.88,1.66,smoothstep(.037,.095,mean));
+        // The shared apron already carries the surveyed cross-wind
+        // signal. Crossfade once, over the actual contact span.
+        float interior=lerp(taper,smoothstep(toeStart,.313+.053*toeLoad,i*dx),front);
+        interior*=lerp(1.,smoothstep(.056,.196,j*dx),rear);
+        // Keep the paid clearance over the crest even under a strong
+        // negative wind anomaly. Taper along both sides of the same cut.
+        interior*=lerp(1.,smoothstep(.0,.118,abs(float(i)-last)*dx),rear*pin);
+        float drift=clamp(smoothSignal*mobility,-.028,.028)*response*interior;
+        // A connected pack exchanges scattered light across a buried tread.
+        // Store the profile column and its slowly varying wind bias in the
+        // future colour lane. This scratch is consumed before vertex export.
+        // The minimum mobile stock is reset at every riser. It gates
+        // motion, not the optical thickness of a static buried stair.
+        // Scale the connected-column threshold to the surveyed rise.
+        // Partial blends of two bed-relative depths leave a discontinuity
+        // exactly one texel wide at every *fully* submerged riser.
+        float rise=max(.001,(rearBed-basal)/float(steps));
+        float burial=smoothstep(.185*rise,.405*rise,mean)*smoothstep(.0008,.003,d);
+        float envelope=smoothstep(0.,.20,min(float(i),float(j))*dx);
+        // The reciprocal links give the true tread pitch in cells. Both
+        // scratch channels are local to this lane until Surface publishes.
+        float runCells=float(last-first)/float(steps-1);
+        Output.Store2(node*32+24,asuint(float2(lerp(d,max(.001,mean+drift),burial*envelope),runCells)));
+        float target=max(min(.001,d),goal-bed+max(-.68*mobile,drift));
+        float cost=taper*smoothstep(.001,.026,mobile);
+        // The reconstructed crest may be thinner than the raw shoulder.
+        // Taper its contribution before the common correction; otherwise
+        // one near-dry sample can disable the fit of an entire column.
+        cost=min(cost,max(0.,target-.002)/.038);
+        cost*=lerp(1.,smoothstep(.02,.132,abs(float(i)-last)*dx),rear*pin);
+        if(cost>.000001)room=min(room,max(0.,target-.0006)/cost);
+        error+=target-d;weight+=cost;
+        Output.Store2(node*32+12,asuint(float2(target,cost)));
+        node=adjacent(node).z;
+    }
+    if(weight<=.0001)return;
+    float correction=error/weight;
+    float share=correction>room?room/max(correction,.000001):1.;
+    node=k;
+    [loop]for(uint t=0;t<n;t++){
+        float2 plan=asfloat(Output.Load2(node*32+12));
+        A.Store(node*4,asuint(lerp(loadA(node),plan.x-correction*plan.y,share)));
+        node=adjacent(node).w;
+    }
+}
+
+// One lane per reciprocal flight. Fit a quadratic free surface from
+// the court to a point on the *first tread*, keeping both the end slope
+// and the integral of the original wet column. A fixed grade at the
+// chart boundary leaves a second artificial bend at the buried nose.
+[numthreads(128,1,1)]
+void ContinueApron14(uint k:SV_DispatchThreadID){
+    if(k>=N || kind(k)!=2u || adjacent(k).z!=k)return;
+    ScratchB14.Store(SplitBytes14+k*4,0u);
+    float dx=pitchOf(k);
+    uint end=k,first=0u,last=0u;
+    float crossGrade=0.;
+    float bed=anchor(k).y,rise=0.,stock=0.,wet=1.;
+    [loop]for(uint i=1;i<=64u;i++){
+        uint b=adjacent(end).w;
+        if(b==end || adjacent(b).z!=end)return;
+        float delta=anchor(b).y-anchor(end).y;
+        if(delta>.072 && delta<.22 && first==0u){
+            first=i;rise=delta;
+            if(first*dx<.116 || first*dx>.305)return;
+            last=first+(uint)round(min(.18,rise)/dx);
+            wet=smoothstep(.003,.010,loadA(b))*smoothstep(.96,1.04,loadA(end)/rise);
+        }else if(abs(delta)>.006)return;
+        // A return fan or a broken transverse link is not a continuous
+        // width of snow. Preserve that boundary condition for its owner.
+        uint2 across=adjacent(end).xy;
+        [unroll]for(uint r=0;r<2;r++){
+            uint nearCell=across[r];
+            if(nearCell==end || adjacent(nearCell)[r^1u]!=end ||
+               abs(anchor(nearCell).y-anchor(end).y)>.006)crossGrade=1.;
+            else crossGrade=max(crossGrade,abs(loadA(nearCell)-loadA(end))/dx);
+        }
+        stock+=anchor(end).y-bed+loadA(end);
+        end=b;
+        if(i==last)break;
+    }
+    if(first==0u || last<5u || last>64u || wet<=0.)return;
+    uint next=adjacent(end).w;
+    if(next==end || adjacent(next).z!=end || abs(anchor(next).y-anchor(end).y)>.006)return;
+    float top=anchor(end).y-bed+loadA(end);
+    float slope=anchor(next).y-bed+loadA(next)-top;
+    if(slope<0. || slope>.72*dx)return;
+    float n=(float)last;
+    float quad=(stock-n*top+.5*n*(n+1.)*slope)/(n*(n+1.)*(2.*n+1.)/6.);
+    // The projected stock of a unit-width column is unchanged for
+    // every partial blend. Restrict its amplitude at dry gaps, solid
+    // contact and at the limiting grade instead of clamping each height.
+    if(abs(2.*n*quad)>.74*dx)return;
+    float mix=wet*(1.-smoothstep(.55,.95,loadA(end)/rise));
+    mix*=smoothstep(-.08*dx,.075*dx,slope-2.*n*quad);
+    uint j=k;
+    [loop]for(uint s=0;s<last;s++){
+        float t=n-s;
+        float before=loadA(j);
+        if(before<.0012)return;
+        float after=bed+top-t*(slope-t*quad)-anchor(j).y;
+        float floorDepth=s==first?.004:.0012;
+        if(after<before && after<floorDepth)mix=min(mix,saturate((before-floorDepth)/max(.000001,before-after)));
+        if(s+1u==first && after<before && after<rise+.001)mix=min(mix,saturate((before-rise-.001)/max(.000001,before-after)));
+        j=adjacent(j).w;
+    }
+    // The yard shader continues the tangent at its first uncovered
+    // sample. Avoid fitting a grade which it would then have to clip.
+    float grade=(slope-2.*(n-8.)*quad)/dx;
+    mix*=1.-smoothstep(.20,.46,crossGrade);
+    mix*=1.-smoothstep(.48,.60,abs(grade));
+    if(mix<=0.)return;
+    // Save only the coefficients in the now retired bank scratch.
+    // The first word is also the eligibility seen by neighbouring lanes.
+    ScratchB14.Store(SplitBytes14+k*4,asuint(mix));
+    j=adjacent(k).w;ScratchB14.Store(SplitBytes14+j*4,last);
+    j=adjacent(j).w;ScratchB14.Store(SplitBytes14+j*4,asuint(top));
+    j=adjacent(j).w;ScratchB14.Store(SplitBytes14+j*4,asuint(slope));
+    j=adjacent(j).w;ScratchB14.Store(SplitBytes14+j*4,asuint(quad));
+}
+
+// A failed contact, cut or dry patch should not leave a full-amplitude
+// correction on the next centimetre of snow. Taper over a snow-depth
+// footprint from either side. Use a single blend throughout a column
+// so the original section integral is retained even beside obstacles.
+[numthreads(128,1,1)]
+void JoinApron14(uint k:SV_DispatchThreadID){
+    if(k>=N || kind(k)!=2u || adjacent(k).z!=k)return;
+    float mix=loadB(k);
+    if(mix<=0.)return;
+    float dx=pitchOf(k),bed=anchor(k).y;
+    float reach=clamp(loadA(k),.075,.18);
+    [unroll]for(uint side=0;side<2;side++){
+        uint lane=k;
+        [loop]for(uint t=1;t<=24 && t*dx<reach;t++){
+            uint next=adjacent(lane)[side];
+            if(next==lane || adjacent(next)[side^1u]!=lane)break;
+            if(kind(next)!=2u || adjacent(next).z!=next || abs(anchor(next).y-bed)>.006){
+                mix=min(mix,smoothstep(0.,reach,t*dx));
+                break;
+            }
+            float allowed=loadB(next);
+            mix=min(mix,lerp(allowed,1.,smoothstep(0.,reach,t*dx)));
+            if(allowed<=0.)break;
+            lane=next;
+        }
+    }
+    uint j=adjacent(k).w;
+    uint last=ScratchB14.Load(SplitBytes14+j*4);
+    float n=(float)last;
+    j=adjacent(j).w;float top=loadB(j);
+    j=adjacent(j).w;float slope=loadB(j);
+    j=adjacent(j).w;float quad=loadB(j);
+    j=k;
+    [loop]for(uint a=0;a<last;a++){
+        float t=n-a;
+        float after=bed+top-t*(slope-t*quad)-anchor(j).y;
+        A.Store(4*j,asuint(lerp(loadA(j),after,mix)));
+        j=adjacent(j).w;
+    }
+}
+
+// An inclined stone runs through the tread at a change of grade. The
+// lower receiving footprint can have zero direct sky catch. Treat it as
+// reachable only if powder on two reciprocal neighbours can cross that
+// exact measured bevel. A true opening or a dry flank still splits the run.
+float bevelPocket14(uint k,float y,float dx){
+    if(kind(k)!=0u)return 0.;
+    uint2 lr=adjacent(k).xy;
+    if(lr.x==k||lr.y==k||adjacent(lr.x).y!=k||adjacent(lr.y).x!=k)return 0.;
+    float2 bed=float2(anchor(lr.x).y,anchor(lr.y).y);
+    float2 d=float2(loadA(lr.x),loadA(lr.y));
+    if(min(d.x,d.y)<=.0015||max(d.x,d.y)<.018)return 0.;
+    float a=abs(bed.x-y),b=abs(bed.y-y);
+    if(max(a,b)>.19 || min(a,b)>1.65*dx || max(a,b)<.44*dx)return 0.;
+    float2 height=bed+d-y;
+    float atRest=max(height.x,height.y)-.58*dx;
+    if(atRest<.0015||min(height.x,height.y)<-1.6*dx)return 0.;
+    // Interpolate the chord only inside this one-cell basin. Never take
+    // snow away here; BridgeNose pays for every increase from the wet run.
+    return min(atRest,max(.0015,.5*(height.x+height.y)));
+}
+// A rail rises continuously alongside each flat tread. Its bevel may
+// receive only a dusting while the lower tread already holds a compact
+// wedge. Project a repose cone from the wet rail back into this wedge.
+// The immutable B target never creates mass: BridgeNose14 debits A.
+bool inclinedBed14(uint k,float dx){
+    uint4 nb=adjacent(k);
+    if(k==nb.z||k==nb.w||kind(k)!=0u)return false;
+    float h=anchor(k).y;
+    float lo=h-anchor(nb.z).y,hi=anchor(nb.w).y-h;
+    bool rising=min(lo,hi)>.13*dx && max(lo,hi)<.82*dx && abs(lo-hi)<.26*dx;
+    // Last bearing station before the elevated rail runs into the deck.
+    // The following grade is a drop, not another inclined sample.
+    return rising || (lo>.13*dx && lo<.82*dx && hi<-.032 && hi>-.19);
+}
+float railSeat14(uint k,float floorY,float dx){
+    bool tilted=inclinedBed14(k,dx);
+    // Find the sloped coping and its adjacent tread in the same row.
+    // Neither broken links nor an actual opening transmit the cone.
+    float envelope=-1.,wet=0.,head=0.;
+    uint foot=tilted?0xffffffffu:k;
+    [loop]for(uint side=0;side<2;side++){
+        uint it=k;
+        bool found=tilted;
+        [loop]for(uint n=1;n<=19;n++){
+            uint j=adjacent(it)[side];
+            if(j==it||adjacent(j)[side^1u]!=it || kind(j)!=0u)break;
+            float y=anchor(j).y;
+            if(abs(y-anchor(it).y)>.19)break;
+            float d=loadA(j);
+            if(inclinedBed14(j,dx)){
+                found=true;
+                float r=n*dx;
+                float skirt=1.-smoothstep(.068,.186,r);
+                envelope=max(envelope,(y-floorY+.006-.38*r)*skirt);
+                wet=max(wet,d);
+                head=max(head,y-floorY);
+            }else{
+                if(d<=.00045)break;
+                if(found){
+                    if(tilted && foot==0xffffffffu)foot=j;
+                    break;
+                }
+            }
+            it=j;
+        }
+    }
+    if(foot==0xffffffffu||wet<=.00085||envelope<=.0015)return 0.;
+    // A real riser bounds the tributary area. Require filled storage on
+    // its lower side; in powder conditions leave the stone exposed.
+    float h=anchor(foot).y,fill=0.;
+    [loop]for(uint dir=2;dir<4;dir++){
+        uint it=foot;
+        [loop]for(uint m=0;m<43;m++){
+            uint j=adjacent(it)[dir];
+            if(it==j||adjacent(j)[dir^1u]!=it)break;
+            float rise=abs(anchor(j).y-h);
+            if(rise>.018){
+                if(rise>.072&&rise<.205){
+                    float depth=loadA(dir==3?it:j);
+                    float supported=smoothstep(.35,.76,depth/rise);
+                    // At the last landing the preceding riser may be a
+                    // whole tread away. Snow caught on top of the rail
+                    // slumps onto the deck even past the last nose.
+                    float reach=1.-smoothstep(14.,25.,float(m));
+                    if(dir==2 && anchor(j).y<h){
+                        // Measure the bank at the foot, not at a wind-scoured
+                        // stone crest. The latter can retain only a thin film
+                        // while snow at its foot is still free to move.
+                        float supply=max(smoothstep(.007,.017,wet),smoothstep(.015,.039,loadA(foot)));
+                        float spill=smoothstep(.026,.068,head+floorY-h)*supply;
+                        reach=max(reach,spill*(1.-smoothstep(36.,43.,float(m))));
+                    }
+                    fill=max(fill,supported*reach);
+                }
+                break;
+            }
+            it=j;
+        }
+    }
+    return max(0.,envelope)*fill*smoothstep(.00085,.002,wet);
+}
+// Behind the last coping stone the uphill axis drops onto the deck.
+// A lateral-only section misses the rear corner. Trace the wet deck
+// towards the inclined bearing in 2D and include diagonal support.
+// The outer distance checks only cull work, never define a snow height.
+float copingEnd14(uint k,float dx){
+    float3 pos=anchor(k);
+    if(HasApron14==0 || kind(k)!=0u || DeckZ-pos.z>.46 ||
+       FlightSide14-abs(pos.x)>.46 || loadA(k)<.003)return 0.;
+    float target=0.;
+    [loop]for(uint side=0;side<2;side++){
+        uint column=k;
+        [loop]for(uint i=0;i<16;i++){
+            if(i!=0u){
+                uint j=adjacent(column)[side];
+                if(j==column || adjacent(j)[side^1u]!=column || abs(anchor(j).y-pos.y)>.006 || loadA(j)<.001)break;
+                column=j;
+            }
+            if(side==1&&i==0u)continue;
+            uint at=column;
+            [loop]for(uint r=1;r<=16;r++){
+                uint p=adjacent(at).z;
+                if(p==at||adjacent(p).w!=at)break;
+                float step=anchor(p).y-pos.y;
+                float depth=loadA(p);
+                if(depth<.00045)break;
+                if(abs(step)>.008){
+                    if(step>.06 && step<.19 && inclinedBed14(p,dx)){
+                        float range=length(anchor(p).xz-pos.xz);
+                        float wet=max(smoothstep(.006,.021,min(depth,loadA(at))),
+                            smoothstep(.015,.039,loadA(at))*smoothstep(.00045,.0015,depth));
+                        float wedge=max(0.,step+.004-.53*range);
+                        target=max(target,wet*wedge*(1.-smoothstep(.049,.157,range)));
+                    }
+                    break;
+                }
+                at=p;
+            }
+        }
+    }
+    return target;
+}
+// A buried nosing has a unilateral obstacle even before both columns
+// contain the same depth. Continue the least supported grade from that
+// obstacle. Calculate the lower envelope without writing any depth.
+[numthreads(128,1,1)]
+void Obstacle14(uint k:SV_DispatchThreadID){
+    if(k>=N)return;
+    float d=loadA(k),dx=pitchOf(k),floorY=anchor(k).y;
+    // A wetted bevel is often thinner than the tread film. A thin
+    // receiving side may accept powder but has no transferable reserve.
+    const float film=.00045;
+    float limit=max(min(d,.0015),copingEnd14(k,dx));
+    bool tilted=inclinedBed14(k,dx);
+    [branch]if(d<=film){
+        limit=bevelPocket14(k,floorY,dx);
+        if(tilted)limit=max(limit,railSeat14(k,floorY,dx));
+        if(limit<=0.){ScratchB14.Store(SplitBytes14+4*k,asuint(-1.));return;}
+    }
+    // Only a lateral change of support needs this contact solve.
+    // Fade the shoulder in metres. A fixed endpoint in the along-run
+    // search otherwise prints a second tread across the entire flight.
+    float influence=0.;
+    if(limit>0.){
+        [loop]for(uint side=0;side<2;side++){
+            uint it=k;
+            [loop]for(uint n=0;n<16;n++){
+                uint b=adjacent(it)[side];
+                if(it==b||adjacent(b)[side^1u]!=it)break;
+                [branch]if(loadA(b)<=film && !inclinedBed14(b,dx) && bevelPocket14(b,anchor(b).y,dx)<=0.)break;
+                float crossfall=abs(anchor(b).y-anchor(it).y)/dx;
+                influence=max(influence,smoothstep(.22,.74,crossfall)*(1.-smoothstep(.032,.15,n*dx)));
+                it=b;
+            }
+        }
+    }
+    [branch]if(d>film && (influence>0.||tilted))
+        limit=max(limit,railSeat14(k,floorY,dx));
+    if(influence>0.){
+        [loop]for(int across=-1;across<=1;across++){
+            uint j=k;
+            if(across!=0){
+                // Continue over the sloping coping until the adjacent
+                // tread is reached. A flat cross-section on the inclined
+                // rail is not a flat tread. Taper before ending the walk.
+                [loop]for(int a=0;a<11;a++){
+                    uint axis=across<0?0u:1u;
+                    uint next=adjacent(j)[axis];
+                    if(next==j || adjacent(next)[axis^1u]!=j || abs(anchor(j).y-anchor(next).y)>.19)break;
+                    [branch]if(loadA(next)<=film && bevelPocket14(next,anchor(next).y,dx)<=0.)break;
+                    j=next;
+                    uint4 nb=adjacent(j);
+                    float bed=anchor(j).y;
+                    if(abs(anchor(nb.x).y-bed)<.003 && abs(anchor(nb.y).y-bed)<.003 &&
+                       min(abs(anchor(nb.z).y-bed),abs(anchor(nb.w).y-bed))<.002)break;
+                }
+            }
+            float z=anchor(j).y,span=length(anchor(j).xz-anchor(k).xz);
+            float contact=influence*(1.-smoothstep(.032,.104,span));
+            if(contact<=0.)continue;
+            // Where a sloping coping meets the high side, the underside
+            // of the same plane continues past the riser. Leaving out the
+            // uphill half pulls a dark dimple into the first wet sample.
+            uint at=j;
+            [loop]for(int up=0;up<12;up++){
+                uint last=adjacent(at).z;
+                if(last==at||adjacent(last).w!=at)break;
+                float down=z-anchor(last).y;
+                if(abs(down)>.025){
+                    if(down>.073&&down<.22){
+                        float wet=smoothstep(.57,.823,loadA(last)/down);
+                        float desired=z+.004+.435*up*dx-.11*span;
+                        float a=wet*contact*(1.-smoothstep(3.,12.,float(up)));
+                        limit=max(limit,lerp(min(d,.0015),desired-floorY,a));
+                    }
+                    break;
+                }
+                at=last;
+            }
+            at=j;
+            [loop]for(int n=1;n<=13;n++){
+                uint p=adjacent(at).w;
+                if(p==at || adjacent(p).z!=at || loadA(p)<.00125)break;
+                float rise=anchor(p).y-z;
+                if(abs(rise)>.025){
+                    if(rise>.073&&rise<.22){
+                        // Insufficient cover leaves a real exposed riser.
+                        float burial=smoothstep(.57,.823,loadA(at)/rise);
+                        float desired=z+rise+.005-.458*n*dx-.09*span;
+                        float a=burial*contact*(1.-smoothstep(4.,14.,float(n)));
+                        limit=max(limit,lerp(min(d,.0015),desired-floorY,a));
+                    }
+                    break;
+                }
+                at=p;
+            }
+        }
+    }
+    ScratchB14.Store(SplitBytes14+4*k,asuint(limit));
+}
+bool openRun14(uint a,uint b){
+    return a!=b&&loadB(a)>0.&&loadB(b)>0.&&abs(anchor(a).y-anchor(b).y)<.19;
+}
+// Matched draw-down from the excess on the same connected cross section.
+// Each row has a single writer. Dry intervals and absent links partition
+// runs using the immutable B mask, even while A is being updated.
+[numthreads(128,1,1)]
+void BridgeNose14(uint k:SV_DispatchThreadID){
+    if(k>=N||loadB(k)<=0.)return;
+    uint left=adjacent(k).x;
+    if(openRun14(k,left)&&adjacent(left).y==k)return;
+    float need=0.,reserve=0.;
+    uint it=k,n=0;
+    [loop]for(int s=0;s<4096;s++){
+        float margin=loadA(it)-loadB(it);
+        reserve+=max(0.,margin);
+        need+=max(0.,-margin);
+        n++;
+        uint j=adjacent(it).y;
+        if(!openRun14(it,j)||adjacent(j).x!=it)break;
+        it=j;
+    }
+    float amount=min(need,.64*reserve);
+    if(amount<=1.e-7||n>=4096)return;
+    it=k;
+    [loop]for(uint q=0;q<n;q++){
+        float d=loadA(it),diff=d-loadB(it);
+        A.Store(4*it,asuint(d-diff*(amount/(diff>0.?reserve:need))));
+        it=adjacent(it).y;
+    }
+}
+// At a supported change of grade loose snow can spill sideways before
+// the two columns touch. Centre-to-centre connections only, never jump
+// over a missing sample. Leave the bonded film on each exposed shelf.
+float yieldFlight14(uint k,bool first){
+    float d=first?loadA(k):loadB(k);
+    float h=anchor(k).y+d;
+    float dx=pitchOf(k),change=0.;
+    uint4 links=adjacent(k);
+    [unroll]for(uint side=0;side<4;side++){
+        uint j=links[side];
+        if(j==k || adjacent(j)[side^1u]!=k)continue;
+        float z=first?loadA(j):loadB(j);
+        float other=anchor(j).y+z;
+        float drop=other-h;
+        float supply=drop>0.?z:d;
+        // Crossfall does not have the same preferred grade as the flight.
+        // On a submerged nosing diffuse the crossfall and retain the
+        // physical along-run slope. Use the same conductance at both ends.
+        float neck=min(other,h)-max(anchor(k).y,anchor(j).y);
+        float buried=smoothstep(.002,.034,neck);
+        float limit=lerp(.56,side<2?.11:.455,buried);
+        float slope=abs(drop)-limit*dx;
+        if(slope<=0.||supply<=.0025)continue;
+        // The connected support patch must be wet on both sides.
+        // Keep a finite reserve and cap four simultaneous departures.
+        float cohesion=smoothstep(.0008,.003,min(d,z));
+        float flow=min(.209*slope,.233*(supply-.0025))*cohesion;
+        change+=sign(drop)*flow;
+    }
+    return d+change;
+}
+[numthreads(128,1,1)]
+void YieldAB(uint k:SV_DispatchThreadID){if(k<N)ScratchB14.Store(SplitBytes14+4*k,asuint(yieldFlight14(k,true)));}
+[numthreads(128,1,1)]
+void YieldBA(uint k:SV_DispatchThreadID){if(k<N)A.Store(4*k,asuint(yieldFlight14(k,false)));}
+// A load can reach the lower riser before there is enough snow for
+// the whole tread to become a plane. Resolve the last supported wedge
+// with volume from the connected bank. Each end owns at most half of
+// the measured run, so neighbouring risers cannot share a writer.
+uint halfTread14(uint k,uint axis){
+    uint n=1;
+    float h=anchor(k).y;
+    [loop]for(uint j=1;j<30;j++){
+        uint b=adjacent(k)[axis];
+        if(b==k||adjacent(b)[axis^1u]!=k||abs(anchor(b).y-h)>.012||kind(b)!=0u)break;
+        n++;k=b;
+    }
+    return n/2u;
+}
+[numthreads(128,1,1)]
+void SettleToe14(uint k:SV_DispatchThreadID){
+    if(k>=N||kind(k)!=0u)return;
+    uint other=adjacent(k).w;
+    float rise=anchor(other).y-anchor(k).y;
+    if(rise<.072||rise>.22||kind(other)!=0u||adjacent(other).z!=k)return;
+    uint left=halfTread14(k,2),right=halfTread14(other,3);
+    if(min(left,right)<7)return;
+    float depth=loadA(k),top=loadA(other);
+    float wet=smoothstep(.74,.867,depth/rise)*smoothstep(.0012,.0027,top);
+    if(wet<=0.)return;
+    float dx=pitchOf(k);
+    // Allow genuinely thin snow to expose the stone. On the connected
+    // side fit the tangent to the submerged nose and retain a pore layer.
+    // A centre-sampled plane can still cut through the near half
+    // of the stone arris. Fit a shared tangent over the swept footprint.
+    float slope=clamp(.5*((depth-loadA(adjacent(k).z))+(loadA(adjacent(other).w)-top)),.15*dx,.71*dx);
+    // The surveyed nose lies inside this footprint. Extrapolate back
+    // to the lower sample, instead of lifting both centres by the full
+    // clearance. The latter creates a crest on every buried riser.
+    // Resolve the final bevel only after lateral outflow. Its surveyed
+    // half-cell still needs a continuous film if the lower run is buried.
+    float allowance=.00138-.15*slope;
+    float lift=min(2.21*dx,max(0.,rise+allowance-depth));
+    float highLift=min(.97*dx,max(0.,allowance+slope-top));
+    if(lift+highLift<=.00001)return;
+    float reserve=0.,demand=0.;
+    [loop]for(uint iteration=0;iteration<2;iteration++){
+        if(iteration!=0 && (reserve<.00001||demand<.00001))return;
+        float pay=iteration==0?0.:min(wet,.42*reserve/max(.00001,demand));
+        [unroll]for(uint arm=0;arm<2;arm++){
+            uint j=arm==0?k:other;
+            uint n=arm==0?left:right;
+            [loop]for(uint q=0;q<n;q++){
+                float d=loadA(j);
+                if(d<=.0012)break;
+                float u=float(q)/float(n);
+                float recv=(arm==0?lift:highLift)*(1.-smoothstep(.0,.53,u));
+                float shoulder=smoothstep(.10,.56,u)*(1.-smoothstep(.56,1.,u));
+                float give=shoulder*min(.022,max(0.,d-.003));
+                if(iteration==0){reserve+=give;demand+=recv;}
+                else A.Store(j*4,asuint(d+pay*(recv-give*demand/max(.00001,reserve))));
+                j=adjacent(j)[arm==0?2:3];
+            }
+        }
+    }
+}
+// A supported, almost straight strip can still have a one-sample kink
+// where a corner changes ownership. Emit a signed curvature correction.
+// Every triplet sums to zero and preserves the first moment. Each site
+// can be debited once as a centre and twice as a neighbour, at most.
+[numthreads(128,1,1)]
+void BendCharge(uint k:SV_DispatchThreadID){
+    if(k>=N)return;
+    uint2 pair=adjacent(k).zw;
+    float q=0.;
+    if(pair.x!=k && pair.y!=k && adjacent(pair.x).w==k && adjacent(pair.y).z==k){
+        float l=loadA(pair.x),r=loadA(pair.y),d=loadA(k);
+        float h=anchor(k).y+d;
+        float a=anchor(pair.x).y+l-h,b=anchor(pair.y).y+r-h;
+        float dx=pitchOf(k);
+        float coherent=(1.-smoothstep(.85,1.52,max(abs(a),abs(b))/dx))
+                      *smoothstep(.0012,.003,min(d,min(l,r)));
+        q=clamp(.104*(a+b),-.22*max(0.,d-.0016),.24*max(0.,min(l,r)-.0016))*coherent;
+    }
+    ScratchB14.Store(SplitBytes14+k*4,asuint(q));
+}
+[numthreads(128,1,1)]
+void BendSettle(uint k:SV_DispatchThreadID){
+    if(k>=N)return;
+    uint2 pair=adjacent(k).zw;
+    float delta=2.*loadB(k);
+    if(pair.x!=k&&adjacent(pair.x).w==k)delta-=loadB(pair.x);
+    if(pair.y!=k&&adjacent(pair.y).z==k)delta-=loadB(pair.y);
+    A.Store(k*4,asuint(loadA(k)+delta));
+}
+
+// Gather one free surface along each continuous rising flight. Never
+// redistribute across a lateral kerb, opening, shaft or another level.
+[numthreads(128,1,1)]
+void PoolConnectedFlight(uint k:SV_DispatchThreadID){
+    if(k>=N||adjacent(k).z!=k||kind(k)==1u)return;
+    uint n=1,index=k,risers=0,first=0,last=0;
+    float relief=0.;
+    float total=loadA(k);
+    float dx=pitchOf(k);
+    [loop]for(uint s=1;s<500;s++){
+        uint b=adjacent(index).w;
+        if(b==index)break;
+        float dh=anchor(b).y-anchor(index).y;
+        if(dh<-.020||dh>.255)return;
+        if(dh>.072){
+            if(risers==0)first=s;
+            else relief+=dh*float(s-last);
+            last=s;
+            risers++;
+        }
+        total+=loadA(b);
+        n++;index=b;
+    }
+    if(n>=500||risers<3||dx*n/risers<.15||dx*n/risers>.63)return;
+    // Only the adjacent wet landing can donate powder to the flight.
+    // Charge its compact support in the very same quadrature that fills
+    // the hollows. The remote overlap stays fixed for the terrain join.
+    bool hasDeck=kind(index)==2u && n>last+8;
+    float run=float(last-first);
+    float budget=0.,mass=0.,donors=0.,receivers=0.;
+    index=k;
+    [loop]for(uint i=0;i<n;i++){
+        // Keep the true remote deck and ground readings at both ends.
+        float w=kind(index)==2u?smoothstep(.015,.125,min(i,n-1-i)*dx):1.;
+        mass+=loadA(index)*w;budget+=w;
+        if(i>=last)donors+=w*(1.-smoothstep(.19,.54,(i-last)*dx));
+        else if(i>=first)receivers+=w;
+        index=adjacent(index).w;
+    }
+    float mean=mass/max(1.,budget);
+    float yieldFactor=smoothstep(.011,.034,total/n);
+    if(yieldFactor==0.)return;
+    float need=max(0.,.5*relief/max(1.,run)+.003-mean);
+    float mobile=max(0.,mean-.014)*smoothstep(.031,.062,mean);
+    float moved=hasDeck?min(mobile*donors,need*receivers):0.;
+    float take=moved/max(.0001,donors),give=moved/max(1.,receivers);
+    index=k;
+    [loop]for(uint j=0;j<n;j++){
+        float stock=loadA(index);
+        float w=kind(index)==2u?smoothstep(.015,.125,min(j,n-1-j)*dx):1.;
+        float target=mean;
+        if(j>=last)target-=take*(1.-smoothstep(.19,.54,(j-last)*dx));
+        else if(j>=first)target+=give;
+        A.Store(index*4,asuint(lerp(stock,target,yieldFactor*w)));
+        index=adjacent(index).w;
+    }
+}
+// Transport between two wet surfaces. Conductance is reciprocal so a
+// full graph sweep has zero net source, including across pitch changes.
+float rimDistance14(uint k){return ((readWord14(52*k+12)>>8)&255u)*.001;}
+float redistributed(uint k,bool first){
+    float m=first?loadA(k):loadB(k);
+    float y=anchor(k).y;
+    bool roof=kind(k)==1u;
+    uint4 near=adjacent(k);
+    float sum=0.;
+    [unroll]for(uint j=0;j<4;j++){
+        uint a=near[j],b=adjacent(a)[j],c=adjacent(b)[j],d=adjacent(c)[j];
+        uint end=first?d:a;
+        if(a==k||(first&&(b==a||c==b||d==c)))continue;
+        float n=first?loadA(end):loadB(end);
+        float other=anchor(end).y;
+        float head=other+n-y-m;
+        float high=first?max(anchor(a).y,max(anchor(b).y,anchor(c).y)):-100.;
+        float wet=smoothstep(.002,.032,max(m,n));
+        float gate=1.-smoothstep(.006,.078,high-max(y+m,other+n));
+        float stepSize=abs(y-other);
+        if(roof){
+            // A strip spanning the crown and two neighbouring channels
+            // sheds the crown's excess into the shallower pockets.
+            gate*=1.-smoothstep(.105,.18,stepSize);
+            float dx=pitchOf(k);
+            bool outer=rimDistance14(k)<dx+.00075, otherOuter=rimDistance14(end)<dx+.00075;
+            if(outer!=otherOuter){
+                // Opposite signs on the very same wet bond. Protect the
+                // terminal meniscus from being refilled by smoothing.
+                float cap=min(.009,.69*dx);
+                float excess=max(0.,(outer?m:n)-cap);
+                float room=smoothstep(.001,.008,outer?n:m);
+                float release=min(.21*excess,.185*max(0.,(outer?-head:head)+excess));
+                sum+=(outer?-1.:1.)*gate*room*release;
+                continue;
+            }
+            // Scatter across the contour, not into the terminal row. A
+            // long stencil normal to the rim otherwise rebuilds a cliff
+            // exactly one node behind the cap.
+            float nearRim=min(rimDistance14(k),rimDistance14(end));
+            float across=abs(rimDistance14(k)-rimDistance14(end))/((first?4.:1.)*dx);
+            gate*=1.-saturate(across)*(1.-smoothstep(4.*dx,.165,nearRim));
+            float slope=1.-smoothstep(.024,.109,abs(head));
+            float mobile=smoothstep(.0,.053,min(m,n)+.18*max(m,n));
+            sum+=gate*wet*(.50+.50*slope)*clamp(head*.20*mobile,-.16*max(0.,m-.003),.16*max(0.,n-.003));
+        }else{
+            // The continuous flight solve already constrained the uphill
+            // profile. Only exchange across the width of that profile.
+            if(j>=2)continue;
+            gate*=1.-smoothstep(.043,.107,abs(head));
+            sum+=gate*wet*clamp(head*.22,-.21*max(0.,m-.002),.21*max(0.,n-.002));
+        }
+    }
+    return max(0.,m+sum);
+}
+[numthreads(128,1,1)]
+void FairAB(uint k:SV_DispatchThreadID){if(k<N)ScratchB14.Store(SplitBytes14+k*4,asuint(redistributed(k,true)));}
+[numthreads(128,1,1)]
+void FairBA(uint k:SV_DispatchThreadID){if(k<N)A.Store(k*4,asuint(redistributed(k,false)));}
+
+// The same plinth can have a rounded, buried shoulder and a dry vertical
+// stone face. Move only the mobile depth above the highest intervening
+// sill. The bond is reciprocal, including at a cut, and never crosses
+// the shaft or the edge of a chart. Reserve one quarter per direction.
+float plinthDepth(uint k,bool first){
+    float d=first?loadA(k):loadB(k);
+    float h=anchor(k).y;
+    float dx=pitchOf(k);
+    uint stride=first?8:3;
+    float sum=0.;
+    [unroll]for(uint axis=0;axis<4;axis++){
+        uint b=k;
+        float sill=h;
+        [loop]for(uint i=0;i<stride;i++){
+            uint next=adjacent(b)[axis];
+            if(next==b){b=k;break;}
+            b=next;
+            sill=max(sill,anchor(b).y);
+        }
+        if(b==k)continue;
+        float dh=anchor(b).y;
+        float other=first?loadA(b):loadB(b);
+        float a=h+d,bh=dh+other;
+        float depth=min(a,bh)-sill;
+        float mobile=smoothstep(.002,.036,depth);
+        float delta=bh-a;
+        float lengthXZ=dx*stride;
+        // Retain broad drift grades. Rapid excess and deep, packed-in
+        // corners relax into neighbouring wet snow on both axes.
+        float flowing=smoothstep(.19,.89,abs(delta)/lengthXZ);
+        float q=delta*mobile*(.078+.126*flowing);
+        // Overloaded open rims shed onto a lower wet support. Distinct
+        // from diffusion: never pull snow up a bare wall or over a dam.
+        float flux=clamp(q,-.225*max(0.,a-sill-.001),.225*max(0.,bh-sill-.001));
+        if(kind(k)==3u&&abs(dh-h)>.052&&sill<=max(dh,h)+.001){
+            float upper=dh>h?other:d;
+            float lower=dh>h?d:other;
+            // A convex lip can release snow around either side. Trace the
+            // transverse extent of its *upper* support. Both evaluations
+            // use that same site so the paired balance is unchanged.
+            uint crest=dh>h?b:k;
+            float corner=0.;
+            [unroll]for(uint s=0;s<2;s++){
+                uint node=crest;
+                [loop]for(uint q=1;q<=7;q++){
+                    uint next=adjacent(node)[((axis&2u)^2u)|s];
+                    if(next==node || anchor(next).y<max(h,dh)-.052){
+                        corner=max(corner,1.-smoothstep(.0,.076,q*dx));
+                        break;
+                    }
+                    node=next;
+                }
+            }
+            float spill=smoothstep(.001,.006,lower)*lerp(smoothstep(.014,.059,upper),
+                    smoothstep(.003,.018,upper),corner);
+            float down=sign(dh-h)*min(.205*max(0.,upper-lerp(.009,.0025,corner)),.18*max(0.,sign(dh-h)*delta-.44*lengthXZ));
+            flux=lerp(flux,down,spill*(1.-smoothstep(.0,.027,depth)));
+        }
+        sum+=flux;
+    }
+    return max(0.,d+sum);
+}
+[numthreads(128,1,1)]
+void PlinthAB(uint k:SV_DispatchThreadID){if(k<N)ScratchB14.Store(SplitBytes14+k*4,asuint(plinthDepth(k,true)));}
+[numthreads(128,1,1)]
+void PlinthBA(uint k:SV_DispatchThreadID){if(k<N)A.Store(k*4,asuint(plinthDepth(k,false)));}
+
+// Connected transverse lines share the burial load. A volume fit per
+// longitudinal column leaves a train of cavities next to a wind shadow.
+// Solve a constrained fill on each continuous wet bench instead. Any
+// dry gap divides the bench. Open slots and kerbs split it.
+bool across14(uint a,uint b){
+    return a!=b&&kind(a)==0u&&kind(b)==0u&&abs(anchor(a).y-anchor(b).y)<.003;
+}
+// Pool only a contiguous wet bed. A fully dry gap or missing backward
+// edge divides the row. The same owner visits both pieces, so a change
+// in the mobile depth can never give a second thread the right to write.
+void settleWetRun14(uint start,uint n,float stock,float rise){
+    if(n<4u)return;
+    float mean=stock/float(n);
+    // Integral of SettleFlight's narrow u^9 (10-9u) profile is 2/11.
+    // The odd correction integrates to zero. A narrow toe can therefore
+    // connect before enough snow has arrived for a linear ramp.
+    float bonded=.003;
+    float narrow=rise*(2./11.);
+    float wet=smoothstep(.50,.94,(mean-bonded)/narrow);
+    if(wet<=0.)return;
+    float full=smoothstep(.22,.47,mean/rise);
+    float threshold=lerp(bonded+narrow,.5*rise+.0025,full);
+    float level=min(mean*.992,threshold);
+    float surplus=0.,need=0.;
+    uint it=start;
+    [loop]for(uint q=0;q<n;q++){
+        float d=loadA(it);
+        surplus+=max(0.,d-level);
+        need+=max(0.,level-d)*smoothstep(.0007,.0022,d);
+        it=adjacent(it).y;
+    }
+    float transfer=min(surplus,need)*wet;
+    if(transfer<=1.e-7)return;
+    float take=transfer/surplus,give=transfer/need;
+    it=start;
+    [loop]for(uint j=0;j<n;j++){
+        float d=loadA(it);
+        float rate=d>level?take:give*smoothstep(.0007,.0022,d);
+        A.Store(4*it,asuint(d+(level-d)*rate));
+        it=adjacent(it).y;
+    }
+}
+[numthreads(128,1,1)]
+void BankFlight(uint k:SV_DispatchThreadID){
+    if(k>=N||kind(k)!=0u)return;
+    uint left=adjacent(k).x;
+    if(across14(k,left)&&adjacent(left).y==k)return;
+    uint it=k;
+    float y=anchor(it).y,rise=0.;
+    [loop]for(uint s=0;s<72;s++){
+        uint b=adjacent(it).w;
+        if(b==it||adjacent(b).z!=it)break;
+        rise=anchor(b).y-y;
+        if(abs(rise)>.018)break;
+        it=b;
+    }
+    if(rise<.072||rise>.255)return;
+    float stock=0.;
+    uint start=k,n=0;
+    it=k;
+    [loop]for(uint t=0;t<4096;t++){
+        float d=loadA(it);
+        uint next=adjacent(it).y;
+        bool end=!across14(it,next)||adjacent(next).x!=it;
+        if(d>.0007){stock+=d;n++;}
+        if(end||d<=.0007){
+            settleWetRun14(start,n,stock,rise);
+            if(end)return;
+            start=next;n=0;stock=0.;
+        }
+        it=next;
+    }
+}
+// In each measured flight the last sample under a riser owns the
+// horizontal run back to the previous drop. These runs cannot overlap.
+// A is the render reconstruction only. The transport stock stays read-only.
+[numthreads(128,1,1)]
+void SettleFlight(uint k:SV_DispatchThreadID){
+    if(k>=N||kind(k)!=0u)return;
+    uint next=adjacent(k).w;
+    float y=anchor(k).y;
+    float rise=anchor(next).y-y;
+    if(rise<.072||rise>.255)return;
+    float dx=pitchOf(k);
+    uint index=k,n=1;
+    float volume=loadA(k);
+    [loop]for(uint s=1;s<80;s++){
+        uint b=adjacent(index).z;
+        if(b==index||abs(anchor(b).y-y)>.018)break;
+        index=b;
+        n++;volume+=loadA(b);
+    }
+    if(n*dx<.14||n*dx>.61||n>=80)return;
+    float mean=volume/n;
+    float available=max(0.,mean-.003);
+    bool apron=kind(index)==2u;
+    // The deck ends part way into the nominal run. Under light snow the
+    // true sill still constrains burial. With sufficient stock the end
+    // condition is supplied by the fitted apron in the next pass.
+    float grade=apron?clamp(2.*(rise-mean)*n/(n-1.),min(rise,dx*n*.49),rise):rise;
+    float weight=smoothstep(.007,.032,mean);
+    if(weight<=0.)return;
+    // Midpoint quadrature. A linear ramp needs half a riser of snow.
+    // The thin case first fills the sheltered toe and keeps the nose bare.
+    float linearMean=.5;
+    // The partial-cover curve u^4 (5-4u) has equal endpoint slopes.
+    // The odd term integrates to zero. This discrete midpoint integral
+    // preserves the measured contents even when the tread is very short.
+    float invN=1./n;
+    float partialMean=1./3.-(7./48.)*invN*invN*invN*invN;
+    float ratio=available/grade;
+    // With less stock by a stone rail the concave bank occupies
+    // less of the run. Blend into the narrower profile by its exact
+    // discrete volume, never by multiplying the underlying snowfall.
+    float narrow=0.;
+    if(ratio<partialMean){
+        float integral9=0.;
+        [loop]for(uint q=0;q<n;q++){
+            float r=(q+.5)/n;
+            float r3=r*r*r;
+            integral9+=r3*r3*r3*(10.-9.*r);
+        }
+        integral9/=n;
+        narrow=saturate((partialMean-ratio)/(partialMean-integral9));
+        partialMean=lerp(partialMean,integral9,narrow);
+    }
+    float curve=saturate((linearMean-ratio)/(linearMean-partialMean));
+    float integral=lerp(linearMean,partialMean,curve);
+    float amplitude=min(grade,available/integral);
+    float veil=max(0.,mean-integral*amplitude);
+    index=k;
+    [loop]for(uint j=0;j<n;j++){
+        float u=1.-(j+.5)/n;
+        float partial=u*u*u*u*(5.-4.*u)+.46*u*(1.-u)*(1.-2.*u);
+        float u3=u*u*u;
+        partial=lerp(partial,u3*u3*u3*(10.-9.*u)+.085*u*(1.-u)*(1.-2.*u),narrow);
+        float target=veil+amplitude*lerp(u,partial,curve);
+        // The shallow bank must meet the straight grade continuously.
+        // On a submerged sill, use the lower-energy symmetric quartic
+        // depression (zero slope at each end) with the exact discrete
+        // integral. The deep limit is a single tangent through every nose.
+        if(!apron){
+            float wet=smoothstep(.326,.412,mean/grade);
+            float sag=max(0.,.5*grade+.0015-mean);
+            float quad=u*(1.-u);
+            float meanBasis=1./30.+(7./240.)*invN*invN*invN*invN;
+            float connectedHeight=mean+grade*(u-.5)+sag*(1.-quad*quad/meanBasis);
+            target=lerp(target,connectedHeight,wet);
+        }
+        if(apron){
+            float b=mean+grade*(u-.5);
+            target=lerp(target,b,smoothstep(.0,.015,mean-.5*grade));
+        }
+        A.Store(index*4,asuint(lerp(loadA(index),target,weight)));
+        index=adjacent(index).z;
+    }
+}
+
+// The last fraction of a tread is rarely a full run. Hit the first
+// covered tread's value and tangent using the actual apron extent. The
+// second term is zero at both ends and integrates the correction away.
+// Only the first riser owns these samples. Deck rows are disjoint.
+void fitFoot(uint k,uint below,float rise,float dx){
+    uint end=below,n=1;
+    float base=anchor(below).y;
+    [loop]for(uint s=1;s<69;s++){
+        uint b=adjacent(end).z;
+        if(b==end)break;
+        if(abs(anchor(b).y-base)>.018)return;
+        n++;end=b;
+    }
+    if(adjacent(end).z!=end||kind(end)!=2u||n<8)return;
+    uint next=adjacent(k).w;
+    if(next==k||abs(anchor(next).y-anchor(k).y)>.018)return;
+    float m=loadA(k),lower=loadA(below);
+    float slope=clamp(anchor(next).y-anchor(k).y+loadA(next)-m,0.,.70*dx);
+    float dz=rise+m-slope-lower;
+    float mix=smoothstep(.002,.016,m)*(1.-smoothstep(.043,.085,abs(dz)));
+    if(mix<=0.)return;
+    float weight=0.,area=0.;
+    [loop]for(uint j=0;j<n;j++){
+        float u=j/float(n-1);
+        weight+=(1.-u)*(1.-u)*(1.+2.*u);
+        area+=u*u*(1.-u)*(1.-u);
+    }
+    float balance=weight/area;
+    uint t=below;
+    [loop]for(uint i=0;i<n;i++){
+        float u=i/float(n-1);
+        float change=dz*(1.-u)*(1.-u)*(1.+2.*u-balance*u*u);
+        if(change<0.)mix=min(mix,max(0.,loadA(t)-.002)/(-change));
+        t=adjacent(t).z;
+    }
+    t=below;
+    [loop]for(uint a=0;a<n;a++){
+        float u=a/float(n-1);
+        float change=dz*(1.-u)*(1.-u)*(1.+2.*u-balance*u*u);
+        A.Store(4*t,asuint(loadA(t)+mix*change));
+        t=adjacent(t).z;
+    }
+}
+
+// Round the convex shoulder into the landing without altering the far
+// survey seam. Reimburse the same forecourt for snow moved off its edge.
+[numthreads(128,1,1)]
+void Landing(uint k:SV_DispatchThreadID){
+    if(k>=N||kind(k)!=0u)return;
+    uint below=adjacent(k).z;
+    float rise=anchor(k).y-anchor(below).y;
+    if(rise<.072||rise>.255)return;
+    uint end=k,n=1;
+    float dx=pitchOf(k);
+    fitFoot(k,below,rise,dx);
+    [loop]for(uint s=1;s<95;s++){
+        uint b=adjacent(end).w;
+        if(b==end)break;
+        if(abs(anchor(b).y-anchor(k).y)>.022)return;
+        n++;end=b;
+    }
+    if(adjacent(end).w!=end||n*dx<.39||kind(end)!=2u)return;
+    float pad=loadA(k);
+    float h=max(.002,loadA(below)-rise+.44*dx);
+    float correction=max(.0,pad-h)*smoothstep(.016,.052,pad);
+    float extent=min(.35,n*dx-.10);
+    uint len=(uint)(extent/dx);
+    if(correction<=0.||len<4)return;
+    float debt=0.,area=0.;
+    uint t=k;
+    [loop]for(uint i=0;i<len;i++){
+        float u=float(i)/len;
+        float take=min(max(0.,loadA(t)-.002),correction*(1.-u)*(1.-u)*(1.-u));
+        debt+=take;area+=u*u*(1.-u)*(1.-u);
+        t=adjacent(t).w;
+    }
+    t=k;
+    [loop]for(uint j=0;j<len;j++){
+        float u=float(j)/len;
+        float take=min(max(0.,loadA(t)-.002),correction*(1.-u)*(1.-u)*(1.-u));
+        A.Store(4*t,asuint(loadA(t)-take+debt*u*u*(1.-u)*(1.-u)/area));
+        t=adjacent(t).w;
+    }
+}
+
+// B is scratch after the last Jacobi sweep. Accumulate exact integer
+// micrometres so a donor can only be used by one contour, independent of
+// the number of adjacent triangles. Each edge represents a pitch of wall.
+// Evaluate a sparse 3-D neighbourhood at the common wet interval.
+// The four columns of a transverse corner can start and end at different
+// elevations. Clip in Y first, then integrate the two half-faces in XZ.
+// Missing neighbours have zero volume. A buried wall below the common
+// interval no longer imposes a seam on the free surface.
+float spanVolume14(uint u,uint v,float lo,float hi,bool first){
+    float a=anchor(u).y,b=anchor(v).y;
+    float x=first?loadA(u):loadB(u);
+    float z=first?loadA(v):loadB(v);
+    return max(0.,min(hi,min(a+x,b+z))-max(lo,max(a,b)));
+}
+// Where the supported rim turns diagonally, its neighbour is two
+// reciprocal links away. Require the same pair of exposed faces on
+// both ends and a wet intervening tile. Never span a dry slot or
+// choose the much lower tile on the other side of the cut.
+float cornerDrain14(uint i,uint j,uint back,float dx){
+    float a=anchor(i).y,b=anchor(j).y;
+    if(a<=b||a-b>1.85*dx)return 0.;
+    uint prev=adjacent(i)[back];
+    if(prev==i||adjacent(prev)[back^1u]!=i||kind(prev)!=1u||abs(anchor(prev).y-a)>1.85*dx)return 0.;
+    float d=loadA(i),u=loadA(prev),v=loadA(j);
+    float entry=anchor(prev).y+u-a-d;
+    float exit=a+d-b-v;
+    if(entry<-.15*dx || entry>.67*dx || exit<.51*dx)return 0.;
+    float gate=smoothstep(.0012,.0027,min(u,min(d,v)));
+    // A thick bank already spans the half-cell and is handled by the
+    // continuous volume solve. Do not apply a second corner impulse.
+    gate*=1.-smoothstep(.46,.60,max(u,max(d,v))/dx);
+    // Two possible diagonals, plus the two axial exchanges. Limit each
+    // potential debit and use precisely this same signed pair at j.
+    return gate*min(.49*max(0.,d-.00125),max(0.,.40*(exit-entry)-.04*dx));
+}
+float turnFace14(uint k,uint4 nk,float y,float dx){
+    uint x=anchor(nk.x).y<anchor(nk.y).y?0u:1u;
+    uint z=anchor(nk.z).y<anchor(nk.w).y?2u:3u;
+    if(y-max(anchor(nk[x]).y,anchor(nk[z]).y)<4.*dx)return 0.;
+    float flux=0.;
+    [unroll]for(uint r=0;r<2;r++){
+        uint outwards=r==0u?x:z,p=r==0u?z:x;
+        uint mid=nk[outwards^1u];
+        uint4 nm=adjacent(mid);
+        uint j=nm[p];
+        uint4 nj=adjacent(j);
+        if(k==mid||j==mid||nm[outwards]!=k||nj[p^1u]!=mid||kind(mid)!=1u||kind(j)!=1u)continue;
+        float b=anchor(j).y;
+        if(b-max(anchor(nj[x]).y,anchor(nj[z]).y)<4.*dx ||
+           b-anchor(nj[x^1u]).y>=4.*dx || b-anchor(nj[z^1u]).y>=4.*dx ||
+           y-anchor(nk[x^1u]).y>=4.*dx || y-anchor(nk[z^1u]).y>=4.*dx)continue;
+        if(max(abs(anchor(mid).y-y),abs(anchor(mid).y-b))>1.85*dx||min(loadA(mid),loadA(j))<=.0012)continue;
+        flux+=cornerDrain14(j,k,outwards^1u,dx)-cornerDrain14(k,j,p^1u,dx);
+    }
+    return flux;
+}
+// The last wet quad before a diagonal eave has no shared vertical
+// interval across its steep axis. On an exposed convex shoulder, use
+// the measured cross-rim curvature to release loose powder down the
+// supported face. Use matching site order on both sides of the flux.
+float shoulderSlip14(uint i,uint j,uint dir,float h,float low,float dx,uint4 ring){
+    float drop=h-low;
+    uint across=dir^1u;
+    uint upstream=ring[across];
+    float uphill=anchor(upstream).y-h;
+    if(uphill<0. || uphill>1.62*dx || upstream==i || kind(upstream)!=1u)return 0.;
+    float d=loadB(i),z=loadB(j);
+    if(d<=.00135 || z<.00125 || z>drop || max(d,z)>=.68*dx)return 0.;
+    float drive=drop+d-z-.52*dx;
+    if(drive<=0.)return 0.;
+    uint lateral=(dir^2u)&2u;
+    uint a=ring[lateral],b=ring[lateral+1u];
+    float da=anchor(a).y-h,db=anchor(b).y-h;
+    if(max(abs(da),abs(db))>=.55*dx || a==i || b==i || kind(a)!=1u || kind(b)!=1u)return 0.;
+    float u=loadB(a),v=loadB(b);
+    float convex=d-.5*(da+db+u+v);
+    if(convex<=0. || min(u,v)<=.00125)return 0.;
+    uint edge=da<db?a:b,side=da<db?lateral:lateral+1u;
+    uint4 cut=adjacent(edge);
+    if(cut[side^1u]!=i || adjacent(da<db?b:a)[side]!=i)return 0.;
+    // Confirm two exposed faces at the true corner. Do not transport
+    // through a hole or to the lower tile across the cut.
+    float level=anchor(edge).y;
+    if(level-anchor(cut[across]).y<4.*dx || level-anchor(cut[side]).y<4.*dx)return 0.;
+    if(max(anchor(cut[across]).y+loadB(cut[across]),anchor(cut[side]).y+loadB(cut[side]))>=level)return 0.;
+    if(adjacent(j)[side]!=cut[dir] || kind(cut[dir])!=1u || adjacent(cut[dir])[across]!=edge)return 0.;
+    float mobility=smoothstep(.00125,.0021,min(u,v))*(1.-smoothstep(.52,.68,max(d,z)/dx));
+    // Exactly one steep downhill axis, no opposite opening. The other
+    // three reciprocal wet exchanges reserve at most .63 of this column.
+    float remaining=min(.36*d,d-.00135);
+    return mobility*min(remaining,min(.5*drive,.92*convex));
+}
+// The edge of a diagonal tile can be hit by two exposed sides at
+// once. Its lower, supported axial neighbour may have no shared snow
+// neck yet. When a steep continuous tile runs into a gentler tangent,
+// yield toward that neighbour before constructing the free edge.
+float tangentRelease14(uint i,uint j,uint dir,float h,float low,float dx){
+    float drop=h-low;
+    if(drop<.56*dx || drop>1.62*dx)return 0.;
+    uint4 ring=adjacent(i);
+    uint across=dir^1u;
+    if(h-anchor(ring[across]).y<4.*dx)
+        return shoulderSlip14(i,j,dir,h,low,dx,ring);
+    uint lateral=(dir^2u)&2u;
+    uint a=ring[lateral],b=ring[lateral+1u];
+    float da=anchor(a).y-h,db=anchor(b).y-h;
+    if(min(da,db)>-4.*dx || max(da,db)<0. || max(da,db)>.61*dx)return 0.;
+    uint back=da>db?a:b;
+    // Do not debit twice when a second lower face exists. The other
+    // supported side must be uphill and joined to the same roof chart.
+    if(kind(back)!=1u || back==i || adjacent(back)[da>db?lateral+1u:lateral]!=i)return 0.;
+    float d=loadB(i),z=loadB(j),prev=loadB(back);
+    if(d<=.00135 || z>drop+.0008 ||
+       loadB(ring[across])>h-anchor(ring[across]).y ||
+       loadB(da>db?b:a)>-min(da,db))return 0.;
+    float slope=drop+d-z;
+    float entry=max(da,db)+prev-d;
+    if(entry<0. || entry>=slope || h+d<=low+z || min(z,prev)<.00125)return 0.;
+    // Gravitational work cannot exceed the equal-area rest-slope
+    // equilibrium. Preserve the bonded film and taper once buried.
+    float support=smoothstep(.00125,.0025,min(z,prev));
+    float mobility=1.-smoothstep(.48,.92,max(d,z)/dx);
+    float q=.5*max(0.,slope-max(.51*dx,entry));
+    // One axial exit on the terminal corner. Leave a bonded core
+    // above the 1.2 mm wet threshold. Yield starts only at 1.35 mm.
+    return min(max(0.,d-.00135),q)*support*mobility*smoothstep(.00135,.0021,d);
+}
+// A diagonal lip has one last supported quad. A steep axial flow
+// alone terminates in its inner corner. Route the residual head down
+// the diagonal only where a common wet quad supports that direction.
+// The two gathers use the same corner and exactly the same ordering.
+// The last supported vertex can intercept material crossing the
+// diagonal. Never raise it above the incident free surface.
+float fanSeat14(float q,uint donor,uint tip){
+    float drop=anchor(donor).y+loadB(donor)-anchor(tip).y-loadB(tip);
+    const float seat=.45;
+    return min(q*seat,max(0.,.5*(drop-q)));
+}
+float fanSpill14(uint k,uint tip,uint side,float dx){
+    uint4 rim=adjacent(tip);
+    float t=anchor(tip).y;
+    if(t-anchor(rim[side]).y<4.*dx)return 0.;
+    uint cross0=(side^2u)&2u;
+    uint beyond=anchor(rim[cross0]).y<anchor(rim[cross0+1u]).y?cross0:cross0+1u;
+    if(t-anchor(rim[beyond]).y<4.*dx)return 0.;
+    uint peer=rim[beyond^1u];
+    if(peer==tip || kind(peer)!=1u || adjacent(peer)[beyond]!=tip)return 0.;
+    bool debit=anchor(k).y>anchor(peer).y;
+    uint i=debit?k:peer, to=debit?peer:k;
+    uint edge=debit?side:beyond, dir=(debit?beyond:side)^1u;
+    float h=anchor(i).y, low=anchor(to).y;
+    if(h<=t || t-low<.56*dx || t-low>=1.62*dx || h-low>1.8*dx)return 0.;
+    uint4 ring=adjacent(i);
+    uint j=ring[dir];
+    if(j==i || kind(j)!=1u || adjacent(j)[dir^1u]!=i ||
+        adjacent(j)[edge]!=to || adjacent(to)[edge^1u]!=j ||
+        t>=anchor(ring[edge^1u]).y)return 0.;
+    float bed=anchor(j).y;
+    if(h-bed<.56*dx || h-bed>1.62*dx)return 0.;
+    float d=loadB(i),z=loadB(to);
+    if(z<.00125 || z>=.86*dx || d<=.00135)return 0.;
+    float axis=shoulderSlip14(i,j,dir,h,bed,dx,ring);
+    if(axis<=0.)return 0.;
+    float head=h-low+d-z-.52*1.41421356*dx;
+    // The donor has a single steep dry-neck face and at most three
+    // regular outflows. Share the existing cap with the axial transfer.
+    float room=min(.36*d,d-.00135)-axis;
+    // Reserve the main downhill path. The smaller transverse share
+    // is intercepted partly on the supported lip, partly on the far face.
+    float q=min(room,min(.5*head,.22*axis));
+    if(q<=0.)return 0.;
+    return debit?-q:q-fanSeat14(q,i,tip);
+}
+float fuseVolume14(uint k,bool first){
+    float d=first?loadA(k):loadB(k);
+    if(d<=.0008)return d;
+    uint4 nearK=adjacent(k);
+    float base=anchor(k).y;
+    float dx=pitchOf(k);
+    float delta=0.;
+    [branch]if(first && kind(k)==1u && d>.0012)delta=turnFace14(k,nearK,base,dx);
+    [loop]for(uint side=0;side<4;side++){
+        uint j=nearK[side];
+        if(j==k)continue;
+        float other=first?loadA(j):loadB(j);
+        if(other<=.0008)continue;
+        float bedJ=anchor(j).y;
+        // Both directions use the same donor and release amount.
+        [branch]if(!first && kind(k)==1u && kind(j)==1u && adjacent(j)[side^1u]==k){
+            if(base>bedJ)delta-=tangentRelease14(k,j,side,base,bedJ,dx);
+            else delta+=tangentRelease14(j,k,side^1u,bedJ,base,dx);
+            [branch]if(other>.00125 && other<.68*dx && abs(base-bedJ)<1.62*dx)
+                delta+=fanSpill14(k,j,side,dx);
+            // The upstream debit and the far credit both visit this tip.
+            // Collect the retained part once, on the upstream face only.
+            [branch]if(d>.00125 && d<.68*dx && bedJ>base && bedJ-base<1.62*dx &&
+                       base-anchor(nearK[side^1u]).y>=4.*dx){
+                float outflow=-fanSpill14(j,k,side^1u,dx);
+                if(outflow>0.)delta+=fanSeat14(outflow,j,k);
+            }
+        }
+        float a=base+d,b=bedJ+other;
+        float top=min(a,b);
+        float sharedBase=max(base,bedJ);
+        float neck=top-sharedBase;
+        if(neck<=.0008 || abs(b-a)<.00001)continue;
+        uint4 nearJ=adjacent(j);
+        // Only reciprocal faces can exchange. Both evaluations use exactly
+        // the same volume; a four-way corner cannot spend one stock twice.
+        if(nearJ[side^1u]!=k)continue;
+        uint axis=(side^2u)&2u;
+        float lo=top-min(neck,1.5*dx);
+        float volume=.5*(top-lo);
+        [unroll]for(uint f=0;f<2;f++){
+            uint u=nearK[axis+f],v=nearJ[axis+f];
+            if(u!=k && v!=j)
+                volume+=.25*spanVolume14(u,v,lo,top,first);
+        }
+        float contact=smoothstep(.0008,max(.002,dx*.85),volume);
+        // The midpoint plane is the zero of the local volume-fraction
+        // residual. Move toward it with equal and opposite bounded flux.
+        // A stable inclined plane has a nonzero head gradient. Diffusing
+        // it as if it were liquid makes a ridge at every partially buried
+        // sill where the available section changes. Only yield the excess.
+        float gain=.20*contact;
+        float excess=abs(b-a)-.52*dx;
+        gain*=saturate(excess/max(.000001,abs(b-a)));
+        // Rock terminating a row supports compression but cannot donate
+        // snow. Adjacent wet cells below the ledge share this confined
+        // section. Exchange there before sampling *either* the free
+        // surface or its cut, so an isolated low-side vertex cannot
+        // project through the fitted contact. Symmetric in k,j.
+        [branch]if(kind(k)==3u && kind(j)==3u){
+            float sill=sharedBase;
+            [unroll]for(uint z=0;z<4;z++){
+                sill=max(sill,max(anchor(nearK[z]).y,anchor(nearJ[z]).y));
+            }
+            float confined=smoothstep(.018,.049,sill-sharedBase)
+                          *smoothstep(.002,.016,neck);
+            gain=lerp(gain,.206*contact,confined);
+        }
+        delta+=clamp((b-a)*gain,-.21*max(0.,a-sharedBase),.21*max(0.,b-sharedBase));
+    }
+    return d+delta;
+}
+[numthreads(128,1,1)]
+void FuseAB(uint k:SV_DispatchThreadID){if(k<N)ScratchB14.Store(SplitBytes14+4*k,asuint(fuseVolume14(k,true)));}
+[numthreads(128,1,1)]
+void FuseBA(uint k:SV_DispatchThreadID){if(k<N)A.Store(4*k,asuint(fuseVolume14(k,false)));}
+[numthreads(128,1,1)]
+void ResetBanks(uint i:SV_DispatchThreadID){if(i<Edges)ScratchB14.Store(SplitBytes14+i*4,0u);}
+// A dry vertical interval cannot interpolate a wet top into a wet foot.
+// Use the same support tolerance for allocation and reconstruction.
+float exposed14(uint k,float gap){
+    if(kind(k)==0u)return 0.;
+    return smoothstep(.0012,min(.009,.8*pitchOf(k)),gap);
+}
+float reserve(uint k,float d,float dx){
+    uint field=readWord14(52*k+48);
+    uint key=field&0x3fffff;
+    if(key==0||d<.0006)return 0.;
+    uint i=key-1;
+    uint2 link=Cuts.Load2(i*24);
+    float y0=anchor(link.x).y,y1=anchor(link.y).y;
+    float dl=loadA(y0<y1?link.x:link.y),du=loadA(y0<y1?link.y:link.x);
+    float gap=max(0.,abs(y1-y0)-dl);
+    float grad=smoothstep(.002,.011,du)*smoothstep(.001,.007,dl);
+    float wet=grad*smoothstep(.003,.018,gap);
+    // Tile ends and open plinth shelves do not carry a film all the
+    // way down to a separate, lower support. Reserve only the buried part.
+    wet*=1.-exposed14(k,gap);
+    float reach=(field>>24)/255.;
+    float gain=kind(k)==0u?.018:.0062;
+    float debit=min(d*.245,gain*gap/(8.*dx))*reach*wet;
+    uint amount=(uint)floor(debit*1.e6);
+    ScratchB14.InterlockedAdd(SplitBytes14+i*4,amount);
+    return amount*1.e-6;
+}
+float4 CrestResponse14;
+float headAt(uint k,float d){
+    uint bits=readWord14(52*k+12);
+    float clearance=(bits&64u)!=0u?0.:((bits>>16)&255)*.00002;
+    // Survey clearance is a minimum height above the centre sample.
+    // Once a tread is buried, adding it on top of the existing depth
+    // imprints each high corner of the coping on the free surface.
+    float lift=clearance*smoothstep(.0002,.002,d)*(1.-smoothstep(.007,.026,d));
+    if((bits&3u)==0u)lift=max(0.,lift-max(0.,d-.00135));
+    if((bits&3u)==1u && !ArchiveSurface14){
+        // The measured subcell clearance belongs below the snow. Retain
+        // an attached film above that support, paying for the remainder
+        // out of the existing vertical stock as the cover deepens.
+        float3 coat=CrestResponse14.w < -10.?CrestResponse14.xyz:float3(.18,.0018,3.);
+        // A vertical column only covers the portion of the survey
+        // normal it actually intersects. The subcell relief is stored in
+        // metres and bounds the tangent over half of the measured pitch.
+        float run=max(.0001,pitchOf(k));
+        float relief=coat.z*clearance/run;
+        float cosTilt=rsqrt(1.+relief*relief);
+        float buried=max(0.,d*cosTilt-coat.y);
+        float margin=max(.0,clearance-coat.x*run);
+        // Keep the unresolved high side of a subcell under steep snow.
+        // Only the fraction above this conservative floor is consumed.
+        // A conformal film follows the sub-grid envelope. Do not spend
+        // relief twice on a cell thinner than its own roughness scale.
+        float cover=smoothstep(.31*run,.54*run,d*cosTilt);
+        lift-=cover*min(buried,max(0.,lift-margin));
+    }
+    return anchor(k).y+d+lift;
+}
+// Gather one cross section per free half-edge. The survey emits exactly
+// one self-cut per such node. No two ends may read/write the same strip.
+// The last vertex represents half a cell. Store its equivalent height;
+// Surface and CloseRim then divide that area between shoulder and return.
+[numthreads(128,1,1)]
+void DriftShoulder14(uint i:SV_DispatchThreadID){
+    if(i>=Edges)return;
+    uint2 link=Cuts.Load2(i*24);
+    if(link.x!=link.y||link.x>=N)return;
+    uint k=link.x;
+    uint4 n=adjacent(k);
+    if(kind(k)!=0u || (n.x==k)==(n.y==k))return;
+    uint dir=n.x==k?1u:0u;
+    uint at=k;
+    float dx=pitchOf(k);
+    // Inspect connectivity before touching either end's work array.
+    [loop]for(uint scan=0;scan<32;scan++){
+        uint next=adjacent(at)[dir];
+        if(next==at||adjacent(next)[dir^1u]!=at||kind(next)!=0u)return;
+        at=next;
+    }
+    float stock=loadA(k);
+    if(stock<.001)return;
+    float bed=anchor(k).y;
+    float depth=0.,face=0.,sum=0.,neck=stock;
+    at=k;
+    uint run=0;
+    [loop]for(uint t=1;t<=15;t++){
+        uint next=adjacent(at)[dir];
+        float d=loadA(next);
+        if(d<=.001||abs(anchor(next).y-anchor(at).y)>.032)break;
+        at=next;run=t;
+        if(t<=5)neck=min(neck,d);
+        float w=1.-smoothstep(.042,.142,t*dx);
+        depth+=w*d;
+        face+=w*(anchor(at).y+d-bed);
+        sum+=w;
+    }
+    if(run<4u || neck<.0012)return;
+    depth/=sum;face/=sum;
+    float convex=smoothstep(.35*dx,1.58*dx,face-depth);
+    float wet=smoothstep(.0012,.0030,neck)*smoothstep(.006,.021,depth);
+    // Only the depth in excess of a bonded film is available. The outer
+    // hook may carry more snow under a loaded drift than in a scoured row.
+    float movable=0.;
+    at=k;
+    [loop]for(uint q=1;q<=run;q++){
+        at=adjacent(at)[dir];
+        movable+=max(0.,loadA(at)-.003)*smoothstep(.0,.034,q*dx)*(1.-smoothstep(.061,.154,q*dx));
+    }
+    float bonded=smoothstep(.008,.021,depth);
+    float budget=min(lerp(.14,.43,bonded)*movable,max(0.,lerp(1.,3.2,bonded)*face-stock)*.5)*convex*wet;
+    if(budget<=1.e-7)return;
+    float paid=0.;
+    at=k;
+    [loop]for(uint j=1;j<=run;j++){
+        at=adjacent(at)[dir];
+        float d=loadA(at);
+        float amount=max(0.,d-.003)*smoothstep(.0,.034,j*dx)*(1.-smoothstep(.061,.154,j*dx));
+        float take=amount*(budget/movable);
+        A.Store(4*at,asuint(d-take));paid+=take;
+    }
+    A.Store(4*k,asuint(stock+2.*paid));
+}
+// The return volume is held by a half-cell. Exchange the MOBILE part
+// of that area, with the same coefficient in both directions. Using the
+// sum of all possible neighbours (including missing ones) is essential:
+// normalizing each incomplete row separately creates snow at the ends.
+// The lookup stops at a dry gap, an actual step or a broken reciprocal link.
+[numthreads(128,1,1)]
+void BankSpread14(uint i:SV_DispatchThreadID){
+    if(i>=Edges)return;
+    uint2 link=Cuts.Load2(i*24);
+    if(link.x!=link.y || link.x>=N)return;
+    uint k=link.x;
+    float d=loadA(k);
+    uint4 n=adjacent(k);
+    float flux=0.;
+    // Quarter-cells feeding a riser already carry a separate debit.
+    // They must not pay that vertical contact from another row's stock.
+    if(kind(k)==0u && (n.x==k)!=(n.y==k) && d>.001 &&
+        (readWord14(52*k+48)&0x3fffffu)==0u){
+        float mobile=max(0.,d-.003);
+        [unroll]for(uint s=2;s<4;s++){
+            uint at=k;
+            float bond=smoothstep(.001,.005,d);
+            [loop]for(uint j=1;j<=13;j++){
+                uint next=adjacent(at)[s];
+                uint4 a=adjacent(next);
+                if(next==at || a[s^1u]!=at || kind(next)!=0u || (readWord14(52*next+48)&0x3fffffu)!=0u ||
+                   (a.x==next)!=(n.x==k) || (a.y==next)!=(n.y==k) ||
+                   abs(anchor(next).y-anchor(at).y)>.022)break;
+                float depth=loadA(next);
+                if(depth<=.001)break;
+                bond=min(bond,smoothstep(.001,.005,depth));
+                float w=(1.-smoothstep(0.,14.,float(j)))*bond*(.96/13.);
+                flux+=w*(max(0.,depth-.003)-mobile);
+                at=next;
+            }
+        }
+    }
+    ScratchB14.Store(SplitBytes14+4*k,asuint(d+flux));
+}
+[numthreads(128,1,1)]
+void BankCommit14(uint i:SV_DispatchThreadID){
+    if(i>=Edges)return;
+    uint2 link=Cuts.Load2(i*24);
+    if(link.x==link.y && link.x<N)A.Store(4*link.x,ScratchB14.Load(SplitBytes14+4*link.x));
+}
+// Cross section of the unsupported part of a bank. The contact returns
+// to the bed at x=0. The width coefficient makes integral x(y) dy zero
+// on a flat uniform field, so the roll consumes its inboard shoulder.
+// A compact overhang stays within 4.13 cell pitches. The
+// width follows local stock, with a continuous derivative at the cap.
+float flightReach14(float d,float dx){
+    float w=d*lerp(.39,.71,smoothstep(.012,.065,d));
+    return w*rsqrt(1.+w*w/(17.*dx*dx));
+}
+// The side face follows the bonded pack across adjacent sections.
+// Read only the completed A pass. Both top and return use the same
+// width and the same area debit, even at the ends of the run.
+float cohesiveReach14(uint k,float d,float dx){
+    float mean=0.,weight=0.;
+    uint4 n=adjacent(k);
+    [unroll]for(uint j=2;j<4;j++){
+        uint previous=k;
+        [loop]for(uint step=1;step<=6;step++){
+            uint next=adjacent(previous)[j];
+            uint4 links=adjacent(next);
+            if(previous==next || links[j^1u]!=previous || kind(next)!=0u ||
+                (links.x==next)!=(n.x==k) || (links.y==next)!=(n.y==k) ||
+                abs(anchor(next).y-anchor(previous).y)>.022)break;
+            float value=loadA(next);
+            if(value<.001)break;
+            float w=1.-smoothstep(.0,7.,float(step));
+            mean+=value*w;weight+=w;previous=next;
+        }
+    }
+    float bonded=smoothstep(.002,.016,d);
+    float estimate=(mean+.82*d)/(weight+.82);
+    float effective=lerp(d,clamp(estimate,.56*d,1.9*d),bonded);
+    return flightReach14(effective,dx);
+}
+float bankWidth14(float depth){return min(.195,.86*depth);}
+// x/H = A sin(theta) - 1 - (A-1)(1-cos(theta))^11.
+// A=(11/12)/(pi/4-1/12). The return is short and curls underneath.
+static const float split14=.34;
+float bankX14(float sn,float cs){
+    float r=1.-cs,r2=r*r,r4=r2*r2;
+    return 1.30567239*sn-1.-.30567239*r4*r4*r2*r;
+}
+float bankTangent14(float sn,float cs){
+    float r=1.-cs,r2=r*r,r4=r2*r2;
+    return 1.30567239*cs-3.3623963*sn*r4*r4*r2;
+}
+// Sheltered acute joints can retain falling powder from two incident
+// slopes. A simple steep facet, a ridge or an open eave cannot. Use the
+// measured pitch and both axes of curvature, independent of tile layout.
+float pocket14(uint k){
+    uint4 near=adjacent(k);
+    float h=anchor(k).y;
+    float x=max(anchor(near.x).y,anchor(near.y).y)-h;
+    float z=max(anchor(near.z).y,anchor(near.w).y)-h;
+    float dx=pitchOf(k);
+    float rise=max(x,z);
+    // A saddle accumulates the discharge from both arms. A short
+    // side bank can dam the lower arm even when the other is much taller.
+    float valley=smoothstep(.43,1.55,min(x,z)/dx);
+    return rise*valley*smoothstep(1.45,2.55,rise/dx)
+        *(1.-smoothstep(.032,.050,rise));
+}
+// Two short pairs on each axis. A corner cannot withdraw more than
+// eight shares. The dry sill and the donor's bonded film stay intact.
+float slumpTile14(uint k,bool first){
+    float d=first?loadA(k):loadB(k);
+    if(d<=.0012||kind(k)!=1u)return d;
+    float bed=anchor(k).y;
+    uint4 near=adjacent(k);
+    float delta=0.;
+    [loop]for(uint axis=0;axis<4;axis++){
+        uint next=k;
+        float middleDepth=0.;
+        [loop]for(uint r=0;r<2;r++){
+            uint b=adjacent(next)[axis];
+            if(b==next||adjacent(b)[axis^1u]!=next||kind(b)!=1u)break;
+            float z=first?loadA(b):loadB(b);
+            if(z<=.0012)break;
+            float bh=anchor(b).y;
+            float sill=anchor(next).y;
+            next=b;
+            // A monotonic bed alone does not ensure a connected downhill
+            // flow. A snow ridge dams the path and a hollow must fill first.
+            // Both ends read the same frozen middle column. Evaluate the
+            // signed heads in donor order, including for pocket overflow.
+            float channel=1.;
+            if(r==0)middleDepth=z;
+            else{
+                if(sill>max(bh,bed)+.003||sill<min(bh,bed)-.003)continue;
+                float highTop=bh>bed?bh+z:bed+d;
+                float lowTop=bh>bed?bed+d:bh+z;
+                float midTop=sill+middleDepth;
+                float clearance=min(highTop-midTop,midTop-lowTop);
+                if(clearance<=0.)continue;
+                channel=smoothstep(0.,.12*min(pitchOf(k),pitchOf(b)),clearance);
+            }
+            // Powder feeding a spillway can come from the neighbouring
+            // shoulder. Equal and opposite lateral flux maintains the
+            // volume across each pair without draining the bonded film.
+            // Four consecutive wet sites along one reciprocal chain.
+            // Difference of curvature removes the common slope: a plane
+            // has zero flux even on an inclined wing. Reversing the chain
+            // interchanges both extrema, thresholding the opposite exchange.
+            float bendFlux=0.;
+            if(r==0 && abs(bh-bed)<.021){
+                uint l=near[axis^1u],h=adjacent(b)[axis];
+                float dl=first?loadA(l):loadB(l),dh=first?loadA(h):loadB(h);
+                float left=anchor(l).y,right=anchor(h).y;
+                float jump=max(abs(bh-bed),max(abs(bed-left),abs(right-bh)));
+                float pitch=min(pitchOf(k),pitchOf(b));
+                float seal=smoothstep(.0012,.003,min(min(d,z),min(dl,dh)));
+                if(l!=k && h!=b && kind(l)==1u && kind(h)==1u &&
+                   adjacent(l)[axis]==k && adjacent(h)[axis^1u]==b && seal>0. && jump<2.8*pitch){
+                    float slope0=bed-left+d-dl,slope1=bh-bed+z-d,slope2=right-bh+dh-z;
+                    float curve0=slope1-slope0,curve1=slope2-slope1;
+                    float turn=curve0-curve1;
+                    float cover=seal*(1.-smoothstep(1.7,2.8,jump/pitch));
+                    float threshold=.08*pitch;
+                    float release=sign(turn)*max(0.,abs(turn)-threshold);
+                    bendFlux=cover*clamp(.055*release,-.104*max(d-.00245,0.),.104*max(z-.00245,0.));
+                }
+            }
+            // An unburied, inclined lip still carries a mobile film.
+            // The downslope footprint reaches a second cell only when
+            // there is a reciprocal, wet, monotonic path across the sill.
+            // Evaluate exactly the same interval from either endpoint.
+            float edgeSlip=0.,adhered=.00245;
+            if(abs(bh-bed)>.0001 && max(d,z)>.00245){
+                float pitch=min(pitchOf(k),pitchOf(b));
+                float tilt=abs(bh-bed)/((r+1.)*pitch);
+                float high=bh>bed?z:d;
+                float gate=smoothstep(.22,.62,tilt)*(1.-smoothstep(1.25,2.1,tilt));
+                if(r>0){
+                    float reach=max(abs(bh-sill),abs(bed-sill))/pitch;
+                    gate*=smoothstep(0.,.3,min(max(bh,bed)-sill,sill-min(bh,bed))/pitch)*(1.-smoothstep(1.25,2.1,reach));
+                }
+                if(gate>0.){
+                    uint donor=bh>bed?b:k;
+                    uint4 linked=adjacent(donor);
+                    float dx=max(bh,bed)-min(anchor(linked.x).y,anchor(linked.y).y);
+                    float dz=max(bh,bed)-min(anchor(linked.z).y,anchor(linked.w).y);
+                    gate*=smoothstep(2.1,4.,min(dx,dz)/pitch);
+                }
+                gate*=smoothstep(.0012,.003,min(d,z))*(1.-smoothstep(.8,1.55,min(d,z)/pitch));
+                float radiusWeight=r==0?.35:.65*channel;
+                adhered=lerp(.00245,.00135,gate);
+                float head=bh-bed+z-d;
+                float fall=max(0.,sign(bh-bed)*head/(r+1.)-.29*pitch);
+                float slide=radiusWeight*gate*min(.10*fall,.115*max(0.,high-adhered));
+                edgeSlip=sign(bh-bed)*slide;
+            }
+            if(abs(bh-bed)<.008){
+                if(r==0){
+                    float pocket=max(pocket14(k),pocket14(b));
+                    float share=0.;
+                    if(pocket<.004){
+                        float slope=1.-smoothstep(.0008,.0032,abs(bh-bed));
+                        share=.091*slope*(max(0.,z-.00265)-max(0.,d-.00265));
+                        // Two sloping tiles can carry one continuous pack
+                        // over their crest. Thickness smoothing alone locks
+                        // a point onto the highest ceramic sample. Exchange
+                        // free-surface head where both sides are buried.
+                        float neck=min(bed+d,bh+z)-max(bed,bh);
+                        float dx=min(pitchOf(k),pitchOf(b));
+                        float immersed=smoothstep(.70*dx,1.52*dx,neck);
+                        float ridge=1.-smoothstep(2.*dx,5.*dx,min(rimDistance14(k),rimDistance14(b)));
+                        float head=(bh+z)-(bed+d);
+                        float flow=clamp(head,-max(0.,d-.00265),max(0.,z-.00265));
+                        // Preserve the dry contact angle. Below the yield
+                        // slope a settled ridge can support its own weight.
+                        float2 response=CrestResponse14.w < -7. && CrestResponse14.w >= -10. ? CrestResponse14.xy:float2(.062,.34);
+                        float slip=sign(flow)*max(0.,abs(flow)-response.y*dx);
+                        // Approach yield over a short interval, with continuous
+                        // slope at both ends and zero exchange at rest.
+                        float width=(CrestResponse14.w < -7. && CrestResponse14.w >= -8. ? CrestResponse14.z:.28)*dx;
+                        if(width>0.){
+                            float residual=abs(flow)-response.y*dx;
+                            float q=saturate(.5+.5*residual/width);
+                            slip=sign(flow)*(residual>width?residual:width*q*q);
+                        }
+                        // Distinguish travel along a cornice from travel towards
+                        // its free edge. Both endpoints see the same direction
+                        // cosine; changing traversal order negates only slip.
+                        float radial=saturate(abs(rimDistance14(k)-rimDistance14(b))/dx);
+                        float release=CrestResponse14.w < -10.?.035:CrestResponse14.w < -8.?CrestResponse14.z:
+                                      CrestResponse14.w < -7.?response.x:.035;
+                        // Compute inclination in the plane of the tile. The distance
+                        // travelled by a sliding pair is larger than its footprint.
+                        float rise=(bh-bed)/max(.0001,dx);
+                        float tangent=rsqrt(1.+rise*rise);
+                        float mobility=lerp(response.x,release,radial*radial)*tangent;
+                        share=lerp(share,mobility*slip,ridge*immersed);
+                    }else{
+                        // A recessed lower shelf used to accept spills but
+                        // never share them sideways. Only connected snow can
+                        // level across the sill. Keep the bonded layer and
+                        // limit each outgoing pair to 11% of mobile stock.
+                        float neck=min(bed+d,bh+z)-max(bed,bh);
+                        float pressure=(bh+z)-(bed+d);
+                        float flow=clamp(pressure,-max(0.,d-.00265),max(0.,z-.00265));
+                        share=.11*smoothstep(.0005,.003,neck)*flow;
+                    }
+                    float together=share*smoothstep(.0012,.003,min(d,z));
+                    delta+=clamp(together+bendFlux+edgeSlip,-.115*max(0.,d-adhered),.115*max(0.,z-adhered));
+                }else delta+=edgeSlip;
+                continue;
+            }
+            if(abs(bh-bed)>.05)continue;
+            bool incoming=bh>bed;
+            float high=incoming?z:d,low=incoming?d:z;
+            float target=pocket14(incoming?k:b);
+            float room=min(target-low,.5*(abs(bh-bed)+high-low));
+            // An upstream pocket sharing the downstream wall retains
+            // a bed of its own. Only loose snow above that toe can flow.
+            float bonded=max(.00265,min(.0048,.28*pocket14(incoming?b:k)));
+            float spill=.122*channel*min(max(0.,high-bonded),max(0.,room))
+                *smoothstep(.0012,.004,min(low,high));
+            // Respect the original eight-pair donor bound when both
+            // curvature and the unburied corner contribute on this edge.
+            float mixed=clamp(bendFlux+edgeSlip,-.115*max(0.,d-adhered),.115*max(0.,z-adhered));
+            delta+=spill>0.?(incoming?spill:-spill):mixed;
+        }
+    }
+    return d+delta;
+}
+[numthreads(128,1,1)]
+void SlumpAB(uint k:SV_DispatchThreadID){if(k<N)ScratchB14.Store(SplitBytes14+4*k,asuint(slumpTile14(k,true)));}
+[numthreads(128,1,1)]
+void SlumpBA(uint k:SV_DispatchThreadID){if(k<N)A.Store(4*k,asuint(slumpTile14(k,false)));}
+// Snow in the footprint of an upright coping must not pass through
+// the timber. Each sparse stencil owns five equal-area, connected sites.
+// TimberFlux14 has already debited the physical parent at each tick.
+// Resolve residual interpolation inside the board only in the working
+// patch. There is no source term or second ledger entry here.
+ByteAddressBuffer TimberSeats14;
+uint SeatCount14;
+[numthreads(128,1,1)]
+void TimberSeat14(uint id:SV_DispatchThreadID){
+    if(id>=SeatCount14)return;
+    uint4 col=TimberSeats14.Load4(32u*id);
+    uint4 aux=TimberSeats14.Load4(32u*id+16u);
+    if(any(col>=N)||aux.x>=N)return;
+    float3 face=asfloat(aux.yzw);
+    float pitch=pitchOf(col.y);
+    float d=loadA(col.y),outer=loadA(col.x);
+    if(min(d,outer)<=.0012)return;
+    float cap=face.x-anchor(col.y).y-d;
+    if(cap<=0.)return;
+    uint3 behind=uint3(col.zw,aux.x);
+    float3 depths=float3(loadA(behind.x),loadA(behind.y),loadA(behind.z));
+    float3 baseY=float3(anchor(behind.x).y,anchor(behind.y).y,anchor(behind.z).y);
+    float3 available=max(0.,min(depths,face.x-baseY)-.001201);
+    // A dry straddling cell blocks transfer. Limit the contact surface
+    // to the actual coping height measured in the building frame.
+    float3 path=smoothstep(.0012,.003,depths);
+    path.y*=path.x;path.z*=path.y;
+    // The first cell straddles the upright. Both of its endpoints
+    // determine the rendered contact. Withdraw only from the two
+    // fully hidden sites, keeping the interpolation slope continuous.
+    float2 transfer=available.yz*face.z*path.yz;
+    float amount=dot(transfer,1.);
+    if(amount<1.e-7)return;
+    // Resolve only the subcell moment of the remaining powder. The wall
+    // intercepts the slope between the outer and inner centres; split
+    // by distance to that plane and retain the downhill skirt.
+    float inner=.32+.23*face.y,outerShare=.13;
+    float wallHeight=lerp(anchor(col.y).y+d,baseY.x+depths.x,face.y);
+    float allowance=min(pitch*2.15,min(cap/(1.-outerShare-inner),
+        max(0.,face.x-wallHeight)/lerp(1.-outerShare-inner,inner,face.y)));
+    float fill=min(amount,allowance)*smoothstep(.0012,.004,min(d,outer));
+    transfer*=fill/amount;
+    A.Store(4u*col.y,asuint(d+fill*(1.-outerShare-inner)));
+    A.Store(4u*col.x,asuint(outer+fill*outerShare));
+    A.Store(4u*col.z,asuint(depths.x+fill*inner));
+    A.Store(4u*col.w,asuint(depths.y-transfer.x));
+    A.Store(4u*aux.x,asuint(depths.z-transfer.y));
+}
+// A tile end has only a half-cell of support beyond its last sample.
+// Integrate the unsupported shoulder back into the same wet strip. Opposed
+// ends own disjoint half intervals, X and Z run in separate dispatches.
+// Never write the receiver history from a reconstruction pass.
+float roofDome14(float u){
+    float w=saturate((u-.24)/2.12);
+    return 16.*w*w*(1.-w)*(1.-w);
+}
+float roofCut14(float depth,float u,float cap){
+    float x=saturate(1.-u);
+    return max(0.,depth-cap)*x*x;
+}
+void rollRoof14(uint k,uint axis){
+    if(k>=N)return;
+    float dx=pitchOf(k);
+    if(kind(k)!=1u || rimDistance14(k)>dx+.00075)return;
+    uint4 near=adjacent(k);
+    bool low=near[axis]==k;
+    if(low==(near[axis+1]==k))return;
+    uint dir=low?axis+1:axis;
+    if(rimDistance14(near[dir])<=rimDistance14(k))return;
+    float d=loadA(k),cap=min(.009,.69*dx);
+    if(d<=cap)return;
+    // B is the immutable last Jacobi input. Estimate load across the
+    // neighbouring rolls before choosing the length of the shoulder.
+    float weight=1.,mean=d;
+    [unroll]for(uint side=0;side<2;side++){
+        uint lane=k;
+        [loop]for(uint l=1;l<=10;l++){
+            uint next=adjacent(lane)[(axis^2u)+side];
+            if(next==lane || abs(anchor(lane).y-anchor(next).y)>.067)break;
+            float w=saturate(1.-dx*l/.089)*smoothstep(.0,.009,loadB(next));
+            mean+=w*loadB(next);weight+=w;
+            lane=next;
+        }
+    }
+    float radius=clamp(1.20*mean/weight+.014,3.*dx,.235);
+    uint maxN=(uint)ceil(radius*2.36/dx);
+    uint node=k,n=1;
+    // Count using immutable data only. Walking twice the footprint also
+    // excludes an opposing thread with a different windward snow load.
+    [loop]for(uint s=1;s<2*maxN;s++){
+        uint q=adjacent(node)[dir];
+        if(q==node||adjacent(q)[dir^1u]!=node||abs(anchor(q).y-anchor(node).y)>max(.047,3.8*dx))break;
+        node=q;n++;
+    }
+    n/=2;
+    node=k;
+    [loop]for(uint j=1;j<n;j++){
+        uint q=adjacent(node)[dir];
+        if(loadA(q)<.001 || rimDistance14(q)+.0001<rimDistance14(node)){n=j;break;}
+        node=q;
+    }
+    if(n<5)return;
+    radius=min(radius,n*dx/2.36);
+    float debt=0.,area=0.;
+    node=k;
+    [loop]for(uint i=0;i<n;i++){
+        float u=i*dx/radius;
+        float a=loadA(node);
+        debt+=roofCut14(a,u,cap);
+        area+=roofDome14(u)*min(a,d);
+        node=adjacent(node)[dir];
+    }
+    float ratio=debt/max(1.e-9,area);
+    // Short, sparsely supported spurs may not accept the full load.
+    float accept=min(1.,.35/max(1.e-9,ratio));
+    node=k;
+    [loop]for(uint m=0;m<n;m++){
+        float u=m*dx/radius;
+        float a=loadA(node);
+        float flux=ratio*roofDome14(u)*min(a,d)-roofCut14(a,u,cap);
+        A.Store(4*node,asuint(a+accept*flux));
+        node=adjacent(node)[dir];
+    }
+}
+[numthreads(128,1,1)]
+void RoofX(uint k:SV_DispatchThreadID){rollRoof14(k,0);}
+[numthreads(128,1,1)]
+void RoofZ(uint k:SV_DispatchThreadID){rollRoof14(k,2);}
+// Fit a tangent to a wet roof over a finite physical footprint. Point
+// differences at the ends of the same rolled tile otherwise see unrelated
+// risers. Preserve the centre height, reject open gaps and opposing folds.
+float3 supportedSlope14(uint k,float3 dir,float height,float d,float dx,out float path){
+    path=d;
+    float2 optical=0.;
+    float blend=smoothstep(.0009,.0026,d)*(1.-smoothstep(.76,.994,dir.y));
+    if(blend<.001)return dir;
+    float3 cov=0.;float2 crossH=0.;
+    float4 moments14=0.;
+    float3 p=anchor(k);p.y=height;
+    [loop]for(int x=-3;x<=3;x++){
+        uint row=k;
+        if(x!=0)row=adjacent(row)[x<0?0:1];
+        if(abs(x)>1)row=adjacent(row)[x<0?0:1];
+        if(abs(x)>2)row=adjacent(row)[x<0?0:1];
+        [loop]for(int z=-3;z<=3;z++){
+            uint j=row;
+            if(z!=0)j=adjacent(j)[z<0?2:3];
+            if(abs(z)>1)j=adjacent(j)[z<0?2:3];
+            if(abs(z)>2)j=adjacent(j)[z<0?2:3];
+            float depth=loadA(j);
+            float3 r=anchor(j)-p;r.y=headAt(j,depth)-height;
+            float2 q=r.xz/dx;
+            // Clamp the support in 3D too. A low shelf may have almost
+            // the same plan position without belonging to this shoulder.
+            float kernel=saturate(1.-dot(q,q)*.047-.014*r.y*r.y/(dx*dx));
+            float w=smoothstep(.0006,.0021,depth)*kernel*kernel;
+            w*=1.-smoothstep(1.31,2.95,abs(dot(dir,r))/dx);
+            w*=1.-smoothstep(4.,8.,abs(r.y)/dx);
+            // Lateral scattering samples the connected coat. Average
+            // radiance (transmission), not arithmetic snow depth. A
+            // different shelf or an open strip cannot supply this ray.
+            float nearW=w*saturate(1.-dot(q,q)*.167)
+                       *(1.-smoothstep(.42,1.25,abs(dot(dir,r))/dx));
+            optical+=nearW*float2(exp2(-depth*513.),1.);
+            moments14+=w*float4(q,r.y/dx,1.);
+            cov+=w*float3(q.x*q.x,q.x*q.y,q.y*q.y);
+            crossH+=w*q*(r.y/dx);
+        }
+    }
+    // Eliminate the offset as a separate degree of freedom. A displaced
+    // middle sample otherwise tilts every one-sided footprint on the ridge.
+    float2 mean=moments14.xy/max(.00001,moments14.w);
+    cov-=mean.xxy*moments14.xyy;
+    crossH-=mean*moments14.z;
+    float det=cov.x*cov.z-cov.y*cov.y;
+    if(det<1.)return dir;
+    float connected=smoothstep(1.6,3.8,optical.y);
+    float weight=blend*connected*(1.-smoothstep(.007,.010,d));
+    float through=lerp(exp2(-513.*d),optical.x/max(.0001,optical.y),weight);
+    path=weight>0.?-log2(max(.0001,through))/513.:d;
+    float2 g=(cov.zx*crossH-cov.y*crossH.yx)/det;
+    float3 tangent=normalize(float3(-g.x,1.,-g.y));
+    return normalize(lerp(dir,tangent,blend*smoothstep(.25,.82,dot(dir,tangent))));
+}
+// Optical transport across a wet rail uses the free snow surface, not
+// the number of the supporting stone. Average diffuse transmission over
+// the two transverse half-lines. Opposite secants stop independently at
+// a missing reciprocal edge, a dry film or an exposed vertical face.
+// Only the lighting tag changes. Geometry, inventory and coverage stay put.
+float wetShoulderPath14(uint k,float dx,float local){
+    const float attenuation=46.;
+    float trans=exp2(-attenuation*local), weight=1.;
+    float floor0=anchor(k).y;
+    float baseDepth=loadA(k);
+    float span=0.;
+    bool bank=inclinedBed14(k,dx);
+    float influence=bank?1.:0.;
+    // Complete the central strip too. The two lateral neighbours of k
+    // are not in either half of the transverse walk.
+    [unroll]for(uint lane=2u;lane<4u;lane++){
+        uint l=adjacent(k)[lane];
+        if(l==k || adjacent(l)[lane^1u]!=k || kind(l)!=0u)continue;
+        float bl=anchor(l).y,dl=loadA(l),hl=bl+dl;
+        float dh=hl-floor0-baseDepth;
+        float overlap=min(floor0+baseDepth,hl)-max(floor0,bl);
+        if(dl<.0012 || overlap<.00045 || abs(dh)>1.2*dx)continue;
+        float r=length(float2(dx,dh));
+        float area=smoothstep(.00045,.0022,overlap)*exp2(-attenuation*r)*(1.-smoothstep(.046,.070,r));
+        trans+=area*exp2(-attenuation*dl);
+        weight+=area;
+    }
+    [unroll]for(uint side=0;side<2;side++){
+        uint i=k;
+        float bed=floor0,top=bed+baseDepth;
+        float visibility=1.;
+        [loop]for(uint t=1;t<=7;t++){
+            uint j=adjacent(i)[side];
+            if(j==i || adjacent(j)[side^1u]!=i || kind(j)!=0u)break;
+            float b=anchor(j).y,d=loadA(j),h=b+d;
+            float neck=min(top,h)-max(bed,b);
+            if(neck<.00045 || d<.0012 || abs(top-h)>1.2*dx)break;
+            // Vertical overlap alone underestimates a sloping snow film.
+            // Project the thinner of two wet columns onto the bed normal.
+            // Only a surveyed bevel can carry this contribution. The
+            // discontinuity and true dry-neck tests above still terminate it.
+            if(abs(b-bed)<1.55*dx && inclinedBed14(i,dx) && inclinedBed14(j,dx)){
+                float projected=min(top-bed,d)*dx/length(float2(dx,b-bed));
+                neck=max(neck,projected*smoothstep(.00045,.0010,neck));
+            }
+            visibility=min(visibility,smoothstep(.00045,.0022,neck));
+            float arc=length(float2(dx*t,h-floor0-baseDepth));
+            float w=visibility*exp2(-attenuation*arc)*(1.-smoothstep(.046,.070,arc));
+            trans+=w*exp2(-attenuation*d);
+            weight+=w;
+            // Integrate the two adjacent strips as a projected area.
+            // Trace through a wet column first, then along the rail. Never
+            // jump over a dry joint, cut wall, or disconnected tread.
+            [unroll]for(uint lane=2u;lane<4u;lane++){
+                uint l=adjacent(j)[lane];
+                if(l==j || adjacent(l)[lane^1u]!=j || kind(l)!=0u)continue;
+                float bl=anchor(l).y,dl=loadA(l),hl=bl+dl;
+                float overlap=min(h,hl)-max(b,bl);
+                if(dl<.0012 || overlap<.00045 || abs(h-hl)>1.2*dx)continue;
+                float r=length(float3(dx*t,dx,hl-floor0-baseDepth));
+                float area=visibility*smoothstep(.00045,.0022,overlap)*
+                           exp2(-attenuation*r)*(1.-smoothstep(.046,.070,r));
+                trans+=area*exp2(-attenuation*dl);
+                weight+=area;
+            }
+            span=max(span,abs(b-floor0));
+            // Share the edge with the landing. The precomputed column
+            // there can be much thinner than the snow over the bevel.
+            // End the correction inside the same wet interval.
+            if(!bank && abs(b-floor0)>.004 && inclinedBed14(j,dx))
+                influence=max(influence,visibility*(1.-smoothstep(.0,.046,dx*t)));
+            i=j;bed=b;top=h;
+        }
+    }
+    // A constant layer is a fixed point. Only steep changes of support
+    // require a new path; no diffusion through air at the end of a flight.
+    return lerp(local,-log2(max(1.e-9,trans/weight))/attenuation,influence*smoothstep(.004,.019,span));
+}
+void surfaceAt14(uint k,bool filterCoping){
+    if(k>=N)return;
+    uint4 n=adjacent(k);
+    float3 p=anchor(k);
+    float d=loadA(k),dx=pitchOf(k);
+    float y=headAt(k,d);
+    float4 h=0;
+    float debit=reserve(k,d,dx);
+    uint flags=readWord14(52*k+12);
+    float3 shoulder=0.;
+    float sharedPath=0.,exchange=0.;
+    [unroll]for(uint j=0;j<4;j++){
+        uint b=n[j];float rise=p.y-anchor(b).y;
+        float bd=loadA(b);
+        float other=headAt(b,bd);
+        bool jump=(flags&128u)!=0u?(flags&(4u<<j))!=0u:abs(rise)>max(.032,2.35*dx);
+        float buried=smoothstep(-.03,.024,(rise>0.?bd:d)-abs(rise)+.4*min(d,bd));
+        if((kind(k)==0u||kind(k)==3u)&&jump&&abs(rise)>.052){
+            float wet=min(d,bd);
+            buried=max(buried,(1.-smoothstep(.009,.028,abs(y-other)))*smoothstep(.0001,.001,wet));
+        }
+        // Use the same-side tangent on an open lip. A centred gradient
+        // sampled across air produces alternating normals on curved rims.
+        float side=y;
+        if(kind(k)==3u && jump){
+            uint opposite=n[j^1];
+            float offset=anchor(opposite).y-p.y;
+            if(abs(offset)<.032)side=2.*y-headAt(opposite,loadA(opposite));
+        }
+        h[j]=lerp(side,other,jump?buried:1.);
+    }
+    float3 normal=normalize(float3(h.x-h.y,2.*dx,h.z-h.w));
+    // In a deep, continuously wet mantle the visible normal belongs
+    // to the free surface. Average opposite secants through that same
+    // connected volume, stopping before a shaft, a dry gap or a hole.
+    [branch]if(kind(k)==3u && !ArchiveSurface14 && d>.012){
+        float4 chord=0.;
+        float contact=d;
+        [unroll]for(uint axis=0;axis<4;axis++){
+            uint j=n[axis],l=adjacent(j)[axis];
+            float dj=loadA(j),dl=loadA(l);
+            float hj=anchor(j).y+dj,hl=anchor(l).y+dl;
+            float neck=min(y,min(hj,hl))-max(p.y,max(anchor(j).y,anchor(l).y));
+            if(j==k || l==j || adjacent(l)[axis^1u]!=j || adjacent(j)[axis^1u]!=k)neck=0.;
+            contact=min(contact,neck);
+            chord[axis]=hl;
+        }
+        float3 broad=normalize(float3(chord.x-chord.y,4.*dx,chord.z-chord.w));
+        normal=normalize(lerp(normal,broad,.72*smoothstep(.012,.036,contact)));
+    }
+    // A diagonal through the last millimetres of snow on a coping
+    // switches between the short tread and the raised sill. Estimate
+    // the free-surface tangent from symmetric wet secants on both axes.
+    // Stop at the first dry sample, non-reciprocal edge or exposed step.
+    // The survey pitch, contact heights and material ledger stay intact.
+    [branch]if(filterCoping && kind(k)==0u && !ArchiveSurface14 && d>.001){
+        float2 slope=-normal.xz/max(.001,normal.y);
+        [unroll]for(uint axis=0;axis<2;axis++){
+            uint left=k,right=k;
+            float2 last=y;
+            float2 sum=0.;
+            float wet=smoothstep(.001,.004,d);
+            // Integrate over the buried nose along the measured run.
+            // Retain the short transverse footprint near a coping.
+            float broad=axis==1u && FlightColumn14!=0u?smoothstep(.038,.085,asfloat(Output.Load(k*32+24))):0.;
+            float halfRun=broad>0.?clamp(.5*asfloat(Output.Load(k*32+28)),6.,22.):6.;
+            uint taps=broad>0.?uint(ceil(halfRun+4.)):5u;
+            [loop]for(uint step=1;step<=taps;step++){
+                uint l=adjacent(left)[2*axis],r=adjacent(right)[2*axis+1];
+                if(l==left||r==right||adjacent(l)[2*axis+1]!=left||adjacent(r)[2*axis]!=right)break;
+                float2 depth=float2(loadA(l),loadA(r));
+                float2 level=float2(headAt(l,depth.x),headAt(r,depth.y));
+                float2 delta=abs(level-last);
+                wet=min(wet,smoothstep(.0008,.003,min(depth.x,depth.y))
+                       *(1.-smoothstep(.76*dx,1.42*dx,max(delta.x,delta.y))));
+                if(wet<=0.)break;
+                // Measure the free surface across a full surveyed tread. A
+                // ripple locked to the buried stone cancels between ends.
+                // Integrate over neighbouring endpoints to reject single
+                // sample noise, without blurring the transverse wind field.
+                float span=max(0.,4.-abs(float(step)-halfRun));
+                float weight=wet*step*lerp(max(0.,6.-step),span*35./(16.*halfRun),broad);
+                sum+=weight*float2((level.y-level.x)/float(2*step)/dx,1.);
+                left=l;right=r;last=level;
+            }
+            slope[axis]=lerp(slope[axis],sum.x/max(.0001,sum.y),lerp(.87,1.,broad)*smoothstep(3.,26.,sum.y));
+        }
+        normal=normalize(float3(-slope.x,1.,-slope.y));
+    }
+    float roofPath=d;
+    [branch]if(kind(k)==1u && !ArchiveSurface14)normal=supportedSlope14(k,normal,y,d,dx,roofPath);
+    // Deform the supporting parameterisation as the bank builds out.
+    // The lower edge must move with the rounded foot, otherwise the
+    // newly occupied strip folds under the old top triangles.
+    uint seat=readWord14(52*k+48);
+    uint dest=seat&0x3fffffu;
+    if((kind(k)==0u||kind(k)==3u) && dest!=0u){
+        uint2 recipients=Cuts.Load2((dest-1)*24);
+        float3 l=anchor(recipients.x),r=anchor(recipients.y);
+        float3 delta=l.y<r.y?l-r:r-l;
+        float rise=abs(delta.y);
+        if(rise>(kind(k)==3u?.052:.083) && abs(dot(delta.xz,delta.xz)-dx*dx)<.12*dx*dx){
+            uint low=l.y<r.y?recipients.x:recipients.y;
+            uint high=low==recipients.x?recipients.y:recipients.x;
+            float dl=loadA(low),du=loadA(high);
+            float reach=(seat>>24)/255.;
+            float wet=smoothstep(.002,.011,du)*smoothstep(.001,.007,dl);
+            float fill=wet*smoothstep(.004,.098,du+dl);
+            float3 face=float3(delta.x,0,delta.z)/dx;
+            bool upper=p.y>(l.y+r.y)*.5;
+            float gap=smoothstep(.006,.036,rise-dl);
+            if(kind(k)==0u&&!upper)shoulder=face*(.025*gap*fill*reach*(((seat>>22)&3u)/3.));
+            // Across a submerged corner vertical storage changes by a full
+            // riser. Mix transmittance in the two neighbouring half-spaces
+            // over the measured catchment, without moving or hiding snow.
+            float jump=abs((dl-rise)-du);
+            exchange=smoothstep(.0012,.0033,min(dl,du))*(1.-smoothstep(.009,.021,jump))
+                     *smoothstep(0.,1.,reach);
+            sharedPath=-log2(max(.000001,.5*(exp2(-46.*dl)+exp2(-46.*du))))/46.;
+            float tilt=kind(k)==3u?0.:(upper?.68:-.52)*fill*gap*reach*reach;
+            normal=normalize(normal+face*tilt);
+        }
+    }
+    float rim=((readWord14(52*k+12)>>8)&255)*.001;
+    float surfaceDepth=max(0.,d-min(.64*d,debit));
+    // Taper only a free outer edge. A column meeting its shaft is pinned.
+    float fall=kind(k)==2?0.:1.-smoothstep(.3*dx,max(.012,min(.062,d*.91)),rim);
+    // The survey distance includes boundaries *between* supports.
+    // Recheck the neighbourhood before turning the snow down over air.
+    // A real open chart still rolls at its edge, including the corners.
+    if(kind(k)==0u && fall>0.){
+        float openDistance=.075;
+        [unroll]for(uint axis=0;axis<4;axis++){
+            uint node=k;
+            [loop]for(uint j=1;j<=7;j++){
+                uint next=adjacent(node)[axis];
+                if(next==node||adjacent(next)[axis^1u]!=node||abs(anchor(next).y-anchor(node).y)>.255){
+                    // The lateral roll is already paid by DriftShoulder14.
+                    if(axis>=2 || next!=node || ArchiveSurface14)openDistance=min(openDistance,j*dx);
+                    break;
+                }
+                node=next;
+            }
+        }
+        fall=1.-smoothstep(.3*dx,max(.012,min(.062,d*.91)),openDistance);
+    }
+    float turn=fall*fall*.46;
+    // The finite roof stock has already been redistributed. Clipping it
+    // again by the distance to the eave loses mass and bends the normal twice.
+    if(kind(k)==1u)turn=0.;
+    if(kind(k)==3u){
+        turn=0.;
+        float width=bankWidth14(surfaceDepth);
+        float inside=max(0.,rim-dx);
+        if(inside<width && width>.0001){
+            float2 dir=float2(rimDistance14(n.x)-rimDistance14(n.y),rimDistance14(n.z)-rimDistance14(n.w));
+            float2 axis=dir/max(.0001,length(dir));
+            float t=1.-inside/width;
+            float sn=sqrt(1.-split14*split14)*t,cs=sqrt(1.-sn*sn);
+            float slope=surfaceDepth*sn/max(.0001,width*bankTangent14(sn,cs));
+            p.xz+=axis*(inside+width*bankX14(sn,cs));
+            normal=normalize(normal+float3(axis.x,0,axis.y)*slope);
+            turn=1.-cs;
+        }
+    }
+    // Side half-edges on a measured flight now own real return fans.
+    // Seven equal intervals of 4u(1-u) integrate to 32/49. Pay for
+    // this extra section from the last half cell before shading it.
+    if(kind(k)==0u && (n.x==k || n.y==k) && !ArchiveSurface14){
+        float width=cohesiveReach14(k,d,dx);
+        float cs=rcp(1.+(64./49.)*width/dx);
+        turn=1.-cs;
+        float signX=n.x==k?-1.:1.;
+        float slope=d*cs*.45/max(.00001,width);
+        normal=normalize(lerp(normal,float3(signX*slope*normal.y,normal.yz),smoothstep(.0008,.003,d)));
+    }
+    surfaceDepth*=1.-turn;
+    // At a seam with a surveyed deck, sink the overlapping rows back
+    // under the continuing free surface. The ownership mask ends first.
+    if(kind(k)==2u){
+        // The overlap fades into the landing along its run. A wet side
+        // belongs to the courtyard, not an exposed cut. Distance to the
+        // nearest edge would take a second bite out of the corner.
+        float distanceToEnd=HasApron14!=0?min(p.z-FootZ,DeckZ-p.z):rim;
+        surfaceDepth*=smoothstep(.007,.073,distanceToEnd);
+    }
+    // A rolled half-cell has already spent its cross-section on
+    // top and return. A second survey lift would inflate the film.
+    bool paidReturn=kind(k)==0u && (n.x==k || n.y==k) && !ArchiveSurface14;
+    p.y=paidReturn?anchor(k).y+surfaceDepth:headAt(k,surfaceDepth);
+    // The lip weight is in [0,1]. Only interior, fully covered vertices
+    // use its disjoint range [2,+inf) for a lighting-only path in metres.
+    float tag=turn;
+    if(exchange>0. && turn==0. && surfaceDepth>=.0012){
+        float t=lerp(exp2(-46.*surfaceDepth),exp2(-46.*sharedPath),exchange);
+        tag=2.-log2(max(.000001,t))/46.;
+    }
+    // (1,2) denotes a convex free face, separate from the [0,1] contact
+    // channel. Interpolate the decoded weight, never the packed identifier.
+    if(kind(k)==3u && turn>0.)tag=1.+.985*smoothstep(.0,.51,turn);
+    if(FlightColumn14!=0u && !ArchiveSurface14 && kind(k)==0u && turn==0. && surfaceDepth>.0012){
+        float optical=asfloat(Output.Load(k*32+24));
+        if(optical>0.){
+            float wet=smoothstep(.0012,.003,surfaceDepth);
+            // A connected flight carries its own diffuse path. The
+            // material keeps fully covered receivers in a single draw.
+            tag=4.+min(.999,lerp(tag>=2.?tag-2.:surfaceDepth,optical,wet));
+        }
+    }
+    [branch]if(filterCoping && FlightColumn14!=0u && !ArchiveSurface14 && kind(k)==0u &&
+               turn==0. && surfaceDepth>=.0012 && surfaceDepth<.075 && (inclinedBed14(k,dx) || tag>=4.)){
+        float path=tag>=4.?tag-4.:tag>=2.?tag-2.:surfaceDepth;
+        float blended=wetShoulderPath14(k,dx,path);
+        if(abs(blended-path)>.000005)tag=4.+max(.0012,blended);
+    }
+    if(kind(k)==1u){
+        // A steep continuous snow flank and the measured wall-cut samples
+        // share one exposure field. A wall tag alone used to put a bright
+        // strip on every diagonal, alternating with dark untagged samples.
+        float lip=1.-smoothstep(dx,dx*3.1,rim);
+        float sky=(1.-smoothstep(.42,.82,normal.y))*smoothstep(.001,.004,surfaceDepth);
+        float exposure=max(lip,sky);
+        tag=exposure>.0001?1.+.985*exposure:0.;
+        if(abs(roofPath-d)>.000004 && surfaceDepth>.0008)
+            tag=roofTag14(tag,surfaceDepth*roofPath/d);
+    }
+    writePoint(k,p+shoulder,normal,tag,surfaceDepth);
+}
+
+[numthreads(128,1,1)]
+void Surface(uint k:SV_DispatchThreadID){surfaceAt14(k,true);}
+// Diagnostic counterfactual. Keep the same stock, mesh and light.
+[numthreads(128,1,1)]
+void FlightTangentControl14(uint k:SV_DispatchThreadID){surfaceAt14(k,false);}
+
+// Publish overlapping contact strips at both ends after the final
+// surface pass. The adjoining terrain must join this same tick, even
+// when the measured stock at its own edge is substantially higher.
+RWTexture2D<float4> FootHeights;
+
+// Reconstruct both sides of a buried free edge from the same stocks.
+// Each surveyed lip owns exactly one transverse strip. On a dry ledge
+// its paid, unsupported roll remains intact. On wet ground the roll's
+// section returns to the strip instead of persisting as a second wall.
+StructuredBuffer<int> ApproachMap14;
+StructuredBuffer<float> ApproachDepth14;
+float4 ApproachOrigin14;
+int ApproachRows14;
+float apronDepth14(float x,float z){
+    float2 uv=(float2(x,z)-ApproachOrigin14.xy)/ApproachOrigin14.z;
+    int col=int(round(uv.x)),row=int(floor(uv.y)),nx=int(ApproachOrigin14.w);
+    if(col<0||col>=nx||row<0||row+1>=ApproachRows14)return 0.;
+    int a=ApproachMap14[row*nx+col],b=ApproachMap14[(row+1)*nx+col];
+    if(a<0||b<0)return 0.;
+    return lerp(ApproachDepth14[a],ApproachDepth14[b],frac(uv.y));
+}
+[numthreads(128,1,1)]
+void AttachCourt14(uint i:SV_DispatchThreadID){
+    if(i>=Edges)return;
+    uint2 cut=Cuts.Load2(i*24);
+    if(cut.x!=cut.y || cut.x>=N)return;
+    // The free rim has not been generated yet. This lane is owned by
+    // this cut until CloseRim consumes the neck fraction and writes it.
+    Output.Store((N+7*i)*32,0u);
+    uint k=cut.x;
+    float3 bed=anchor(k);
+    if(kind(k)!=0u || abs(bed.x)<FlightSide14-.015 || bed.y>.64)return;
+    uint4 links=adjacent(k);
+    if((links.x==k)==(links.y==k))return;
+    uint inward=links.x==k?1u:0u;
+    float side=sign(bed.x);
+    float x=FlightSide14+.5*ApproachOrigin14.z;
+    float exterior=apronDepth14(side*x,bed.z);
+    float depth=loadA(k);
+    float neck=min(depth,exterior-bed.y);
+    float wet=smoothstep(.0012,.017,neck);
+    if(wet<=0.)return;
+    uint strip[7];
+    strip[0]=k;
+    float sum=.5*depth;
+    float3 last=bed;
+    [unroll]for(uint sampleId=1;sampleId<=6;sampleId++){
+        uint id=adjacent(strip[sampleId-1])[inward];
+        float3 p=anchor(id);
+        if(id==strip[sampleId-1] || kind(id)!=0u || abs(p.y-last.y)>.034 ||
+           abs(p.z-bed.z)>.001 || loadA(id)<.0012)return;
+        strip[sampleId]=id;last=p;
+        if(sampleId<6)sum+=loadA(id);
+    }
+    float3 inner=asfloat(Output.Load3(strip[6]*32));
+    float run=max(.01,x-abs(inner.x));
+    float slope=clamp((exterior-inner.y)/run,-.72,.72);
+    float section[6],wanted=0.;
+    [unroll]for(uint fitId=0;fitId<6;fitId++){
+        float3 p=anchor(strip[fitId]);
+        section[fitId]=max(.0012,inner.y+slope*(abs(p.x)-abs(inner.x))-p.y);
+        wanted+=(fitId==0?.5:1.)*section[fitId];
+    }
+    // Return the excess or deficit in proportion to the mobile volume.
+    // The last half-cell represents the integrated free roll, not its cap.
+    float scale=(sum-5.5*.0012)/max(.000001,wanted-5.5*.0012);
+    if(scale<=0.||wanted<=5.5*.0012)return;
+    float3 innerNormal=asfloat(Output.Load3(strip[6]*32+12));
+    [unroll]for(uint blendId=0;blendId<6;blendId++){
+        uint id=strip[blendId];uint off=id*32;
+        float3 old=asfloat(Output.Load3(off));
+        float3 n=asfloat(Output.Load3(off+12));
+        float2 tag=asfloat(Output.Load2(off+24));
+        float3 p=anchor(id);
+        float stock=.0012+(section[blendId]-.0012)*scale;
+        float3 up=normalize(float3(-side*slope,1.,innerNormal.z/max(.25,innerNormal.y)));
+        float3 pos=lerp(old,float3(p.x,p.y+stock,p.z),wet);
+        // Never blend a path tag through the convex-face interval.
+        float channel=tag.x>=4.?4.:2.;
+        float outTag=tag.x>=2.?channel+lerp(tag.x-channel,stock,wet):lerp(tag.x,0.,wet);
+        writePoint(id,pos,normalize(lerp(n,up,wet)),outTag,lerp(tag.y,stock,wet));
+    }
+    Output.Store((N+7*i)*32,asuint(wet));
+}
+
+
+// A rail ends one column short of the wider landing. Smooth across
+// that junction only after both sections have been assembled. Each
+// inward column is owned by a single rim start (the preceding outer
+// site has two lateral neighbours). An x strip never crosses the axis.
+void fitBuriedStrip14(uint start,uint side){
+    uint ids[11];float heights[11],depths[11],area[11];
+    uint k=start;
+    [loop]for(uint s=0;s<5;s++){
+        uint back=adjacent(k).z;
+        if(back==k || adjacent(back).w!=k)return;
+        k=back;
+    }
+    float neck=1.;
+    [loop]for(uint i=0;i<11;i++){
+        ids[i]=k;
+        heights[i]=asfloat(Output.Load(32*k+4));
+        depths[i]=asfloat(Output.Load(32*k+28));
+        area[i]=adjacent(k)[side]==k?.5:1.;
+        neck=min(neck,depths[i]);
+        if(i==10)break;
+        uint next=adjacent(k).w;
+        if(next==k || adjacent(next).z!=k)return;
+        if(i==4 && next!=start)return;
+        k=next;
+    }
+    // A real open drop or the already hidden overlap must stay open.
+    float sill=max(anchor(ids[4]).y,anchor(ids[5]).y);
+    float contact=min(heights[4],heights[5])-sill;
+    float wet=smoothstep(.002,.016,contact)*smoothstep(.002,.012,neck);
+    if(wet<=0.)return;
+    [loop]for(uint passId=0;passId<10;passId++){
+        [loop]for(uint e=1+(passId&1);e<9;e+=2){
+            float q=(heights[e+1]-heights[e])*.40*min(area[e],area[e+1])*wet;
+            q=clamp(q,-area[e]*(depths[e]-.0012),area[e+1]*(depths[e+1]-.0012));
+            heights[e]+=q/area[e];depths[e]+=q/area[e];
+            heights[e+1]-=q/area[e+1];depths[e+1]-=q/area[e+1];
+        }
+    }
+    [loop]for(uint m=1;m<10;m++){
+        uint off=32*ids[m];
+        float3 n=asfloat(Output.Load3(off+12));
+        float run=anchor(ids[m+1]).z-anchor(ids[m-1]).z;
+        float3 fit=float3(n.x/max(.35,n.y),1.,(heights[m-1]-heights[m+1])/max(.001,run));
+        Output.Store(off+4,asuint(heights[m]));
+        Output.Store3(off+12,asuint(normalize(lerp(n,normalize(fit),m==1||m==9?.35*wet:wet))));
+        Output.Store(off+28,asuint(depths[m]));
+    }
+}
+[numthreads(128,1,1)]
+void SettleApron14(uint i:SV_DispatchThreadID){
+    if(i>=Edges)return;
+    uint2 cut=Cuts.Load2(i*24);
+    if(cut.x!=cut.y || cut.x>=N)return;
+    uint k=cut.x;
+    float3 p=anchor(k);
+    if(kind(k)!=0u || abs(p.x)<FlightSide14-.015)return;
+    uint4 links=adjacent(k);
+    uint side=links.x==k?0u:1u;
+    if(links[side]!=k || adjacent(links.z)[side]==links.z ||
+       p.y-anchor(links.z).y<.04 || asfloat(Output.Load((N+7*i)*32))<.5)return;
+    [loop]for(uint j=0;j<8;j++){
+        fitBuriedStrip14(k,side);
+        uint inner=adjacent(k)[side^1u];
+        if(inner==k || adjacent(inner)[side]!=k || kind(inner)!=0u)break;
+        k=inner;
+    }
+}
+
+// The last half cell pays for the side return in Top. Its neighbours
+// cannot read that new height until the top and the apron have settled.
+// Read only positions/depths across lanes. Keep the longitudinal tangent
+// and the analytic end tangent used by the return fan.
+[numthreads(128,1,1)]
+void FinalBankNormals14(uint i:SV_DispatchThreadID){
+    if(i>=Edges)return;
+    uint2 cut=Cuts.Load2(i*24);
+    if(cut.x!=cut.y || cut.x>=N)return;
+    uint end=cut.x;
+    if(kind(end)!=0u)return;
+    uint4 links=adjacent(end);
+    if((links.x==end)==(links.y==end))return;
+    uint side=links.x==end?0u:1u;
+    uint mid=links[side^1u],inner=adjacent(mid)[side^1u];
+    if(inner==mid || adjacent(mid)[side]!=end || adjacent(inner)[side]!=mid ||
+       adjacent(inner)[side^1u]==inner || kind(mid)!=0u || kind(inner)!=0u)return;
+    float3 a=asfloat(Output.Load3(32*end)),b=asfloat(Output.Load3(32*mid)),c=asfloat(Output.Load3(32*inner));
+    if(abs(a.x-b.x)<.001 || abs(b.x-c.x)<.001 || abs(a.z-c.z)>.002 ||
+       abs(anchor(end).y-anchor(mid).y)>.034 || abs(anchor(mid).y-anchor(inner).y)>.034)return;
+    float wet=min(asfloat(Output.Load(32*mid+28)),asfloat(Output.Load(32*inner+28)));
+    if(wet<=.0008 || asfloat(Output.Load(32*end+28))<=.0001)return;
+    float outSlope=(b.y-a.y)/(a.x-b.x);
+    float inSlope=(c.y-b.y)/(b.x-c.x);
+    // Monotone cubic Hermite slope prevents a false ridge at a local extremum.
+    float slope=outSlope*inSlope>0.?2.*outSlope*inSlope/(outSlope+inSlope):0.;
+    // Span one more wet interval before handing back to the wider
+    // coping filter. Only the owner writes mid. Read no other normal,
+    // including across a narrow bridge with a return on either side.
+    uint next=adjacent(inner)[side^1u];
+    if(adjacent(next)[side]==inner && kind(next)==0u &&
+       abs(anchor(next).y-anchor(inner).y)<.034){
+        float3 d=asfloat(Output.Load3(32*next));
+        float w=smoothstep(.001,.005,asfloat(Output.Load(32*next+28)));
+        if(abs(c.x-d.x)>.001 && abs(d.z-b.z)<.002 && w>0.){
+            float outerSecant=(d.y-c.y)/(c.x-d.x);
+            float previous=outerSecant*inSlope>0.?2.*outerSecant*inSlope/(outerSecant+inSlope):0.;
+            // A monotone shoulder may flatten, but never flip its tangent.
+            if(slope*previous>0.)slope=lerp(slope,previous,.28*w);
+        }
+    }
+    float3 n=asfloat(Output.Load3(32*mid+12));
+    float3 fit=normalize(float3(slope,1.,n.z/max(.25,n.y)));
+    Output.Store3(32*mid+12,asuint(normalize(lerp(n,fit,smoothstep(.0008,.003,wet)))));
+}
+
+[numthreads(128,1,1)]
+void PublishFoot(uint k:SV_DispatchThreadID){
+    if(k>=N)return;
+    float3 p=anchor(k);
+    // A row on the sloping coping can end one grid interval inside
+    // the rectangular apron. Publish the actual outer sample and tangent.
+    if(abs(p.x)>=FlightSide14-.015){
+        uint4 links=adjacent(k);
+        if(links.x==k || links.y==k){
+            int at=(int)round((p.z-FootZ)*100.);
+            if(at>=0 && at<2200){
+                int sideRow=p.x>0.?34:36;
+                float3 pos=asfloat(Output.Load3(k*32));
+                float3 sideNormal=asfloat(Output.Load3(k*32+12));
+                FootHeights[uint2(at,sideRow)]=float4(pos,p.y);
+                FootHeights[uint2(at,sideRow+1)]=float4(sideNormal,asfloat(Output.Load(k*32+28)));
+            }
+        }
+    }
+    float dist=min(p.z-FootZ,DeckZ-p.z);
+    int row=(int)round(dist*100.);
+    if(row<0||row>16)return;
+    int x=(int)round((p.x+11.)*100.);
+    if(x<0||x>=2200)return;
+    float h=asfloat(Output.Load(k*32+4));
+    float3 n=asfloat(Output.Load3(k*32+12));
+    FootHeights[uint2(x,row+(p.z-FootZ<DeckZ-p.z?0:17))]=float4(h,n.xz,p.y);
+}
+
+// Narrow-band implicit solid. The local axes are the outward horizontal
+// direction, gravity and the tangent to the edge. Evaluate a finite rounded
+// prism (Euclidean signed distance), then intersect a fan of rays with its
+// zero set. Neighbouring wedges share the same world-space contour samples.
+float sdRoundPrism(float3 q,float3 halfSize,float r){
+    float3 b=abs(q)-halfSize+r;
+    return length(max(b,0.))+min(max(b.x,max(b.y,b.z)),0.)-r;
+}
+float3 isoCorner(float3 center,float3 halfSize,float3 ray,float r,float transverse){
+    float3 pivot=center+float3(halfSize.xy-r,transverse);
+    float t=.25*r;
+    [unroll]for(uint j=0;j<4;j++){
+        float sd=sdRoundPrism(pivot+ray*t-center,halfSize,r);
+        t=max(0.,t-sd);
+    }
+    return pivot+ray*t;
+}
+// Signed union in the actual frame of a submerged edge. Each bank
+// terminates at the measured transverse corner. q.x is horizontal,
+// q.y is relative to the low crest, q.z follows the edge tangent.
+float bankUnion14(float3 q,float jump,float dx,float endOffset,float radius){
+    float3 box=float3(2.*dx,4.*dx,1.6*dx);
+    float3 low=float3(box.x-radius,-box.y,0.);
+    float3 high=float3(-box.x+radius,jump-box.y,-endOffset);
+    float dl=sdRoundPrism(q-low,box,radius);
+    float dh=sdRoundPrism(q-high,box,radius);
+    float band=max(.00001,1.6*radius);
+    float h=max(0.,band-abs(dl-dh));
+    return min(dl,dh)-.25*h*h/band;
+}
+// The polygonal profile integrates with equal interior weights. Remove
+// the volume mode of the 3-D projection while fixing both end vertices.
+// Corners are evaluated on each actual chord, including diagonal faces.
+void mergedProfile14(float3 seatL,float3 seatH,float3 origin,float3 axis,float3 tangent,
+                     float endSign,float dx,float wet,out float bulge[9]){
+    float jump=seatH.y-seatL.y;
+    float radius=.54*dx;
+    float lateral=endSign*(1.6*dx-.55*radius);
+    float integral=0.;
+    float amp=smoothstep(.002,.016,wet)*(1.-smoothstep(.42*dx,.99*dx,abs(jump)));
+    bulge[0]=0.;bulge[8]=0.;
+    [loop]for(uint v=1;v<8;v++){
+        float t=v*.125;
+        float3 p=lerp(seatL,seatH,t)-origin;
+        float3 q=float3(dot(p,axis),0.,dot(p,tangent));
+        float low=min(jump,0.)-dx,high=max(jump,0.)+dx;
+        // The entire search interval is above the floor of the local
+        // narrow band. Stop at the first air-to-snow transition.
+        [loop]for(int s=0;s<7;s++){
+            q.y=(low+high)*.5;
+            float dist=bankUnion14(q,jump,dx,lateral,radius);
+            if(dist>0.)high=q.y;else low=q.y;
+        }
+        float weight=t*(1.-t);
+        bulge[v]=weight*((low+high)*.5-jump*t);
+        integral+=bulge[v];
+    }
+    // sum t*(1-t) = 21/16 at these seven abscissae.
+    float maximum=.000001;
+    [unroll]for(uint k=1;k<8;k++){
+        float u=k*.125;
+        bulge[k]-=u*(1.-u)*integral*(16./21.);
+        maximum=max(maximum,abs(bulge[k]));
+    }
+    float gain=amp*min(1.15,min(.11*dx,.16*wet)/maximum);
+    [unroll]for(uint j=1;j<8;j++)bulge[j]*=gain;
+}
+// A cut can be anywhere between cell centres. Reconstruct the supporting
+// plane on its own side only. A perpendicular cut of the same inclined
+// ledge must evaluate the same height at the contact, even at a corner.
+float2 shelfGrade14(uint k,float dx,float rise){
+    float3 base=anchor(k);
+    float2 w=0.,grad=0.;
+    uint4 near=adjacent(k);
+    [unroll]for(uint j=0;j<4;j++){
+        float3 step=anchor(near[j])-base;
+        float limit=min(.47*rise,1.35*dx);
+        float weight=1.-smoothstep(.76*limit,limit,abs(step.y));
+        grad+=step.xz*step.y*weight;
+        w+=step.xz*step.xz*weight;
+    }
+    return grad/max(w,dx*dx*.04);
+}
+// The last row often already turns down a steep moulding. Its
+// across-lip slope is not a tangent to the arris. Fit a shared line
+// through the last supported samples, in the surveyed tangent frame.
+float arrisHeight14(uint high,float3 origin,float dx,float film,float2 facing,out float filmDelta,out float2 smoothFacing){
+    float3 b=anchor(high);
+    // Fit a common edge in the horizontal plane. A right-angle turn in
+    // one triangle's encoded normal cannot rotate the support stencil.
+    float total=0.,sy=0.,sv=0.;
+    filmDelta=0.;smoothFacing=facing;
+    float2 sr=0.,sry=0.;
+    float3 srr=0.;
+    [loop]for(int u=-5;u<=5;u++){
+        uint col=high;
+        [unroll]for(int j=0;j<5;j++)if(j<abs(u))col=adjacent(col)[u<0?0:1];
+        [loop]for(int z=-5;z<=5;z++){
+            uint k=col;
+            [unroll]for(int l=0;l<5;l++)if(l<abs(z))k=adjacent(k)[z<0?2:3];
+            float3 p=anchor(k);
+            float2 r=(p.xz-origin.xz)/dx;
+            float dy=p.y-b.y;
+            float band=saturate(1.-dot(r,r)/25.);
+            if(band<=0.||abs(dy)>4.4*dx)continue;
+            uint4 links=adjacent(k);
+            float drop=0.;
+            [unroll]for(uint s=0;s<4;s++)drop=max(drop,p.y-anchor(links[s]).y);
+            float wt=band*band*smoothstep(2.4*dx,4.2*dx,drop)
+                *(1.-smoothstep(2.65*dx,4.4*dx,abs(dy)));
+            // Read the completed surface pass only. Match on the same wet
+            // shelf. Dry holes and unsupported faces get no optical weight.
+            float f=asfloat(Output.Load(k*32+28));
+            wt*=smoothstep(.0001,.00085,f);
+            sv+=wt*(f-film);
+            sr+=wt*r;srr+=wt*float3(r.x*r.x,r.x*r.y,r.y*r.y);
+            sry+=wt*r*dy;sy+=wt*dy;total+=wt;
+        }
+    }
+    if(total<.01)return 0.;
+    float2 mu=sr/total;
+    float3 cov=srr/total-float3(mu.x*mu.x,mu.x*mu.y,mu.y*mu.y);
+    float2 rhs=(sry-sy*mu)/total;
+    // The small eigenvector tracks raster stair steps. Penalize gradients
+    // across it but preserve the true grade along the larger eigenvector.
+    float2 axis=float2(cov.x-cov.z,2.*cov.y);
+    float l=length(axis);
+    float along=.5*(cov.x+cov.z+l);
+    axis/=max(l,.000001);
+    float2 fit=.5*(rhs+float2(dot(axis,rhs),axis.y*rhs.x-axis.x*rhs.y))/max(.05,along);
+    float fade=smoothstep(.08,.47,l);
+    float correction=sy/total-dot(mu,fit)*fade;
+    float2 transverse=.5*(facing-float2(dot(axis,facing),axis.y*facing.x-axis.x*facing.y));
+    float sameSide=smoothstep(.22,.74,dot(transverse,facing));
+    float continuity=fade*smoothstep(.12,.75,total)*smoothstep(.0001,.001,film);
+    smoothFacing=normalize(lerp(facing,transverse,.84*sameSide*continuity));
+    filmDelta=continuity*clamp(sv/total,-.55*film,min(.48*dx,.66*film));
+    return continuity*clamp(correction,-1.08*dx,1.08*dx);
+}
+[numthreads(128,1,1)]
+void Contour(uint i:SV_DispatchThreadID){
+    if(i>=Edges)return;
+    uint2 link=Cuts.Load2(i*24);
+    if(link.x==link.y)return;
+    // A steep but continuous curved tile is neither a jump nor a ledge.
+    // These two samples follow the measured substrate independently of
+    // weather. Interpolate the existing layer, including the dry limit.
+    if(Cuts.Load(i*24+12)==0xffffffffu){
+        float2 offset=asfloat(Cuts.Load2(i*24+16));
+        float3 a0=anchor(link.x),b0=anchor(link.y);
+        float3 na=asfloat(Output.Load3(link.x*32+12)),nb=asfloat(Output.Load3(link.y*32+12));
+        float2 da=asfloat(Output.Load2(link.x*32+24)),db=asfloat(Output.Load2(link.y*32+24));
+        float2 paths=float2(roofPath14(da.x,da.y),roofPath14(db.x,db.y));
+        bool diffuse=hasRoofPath14(da.x)||hasRoofPath14(db.x);
+        da.x=roofFace14(da.x);db.x=roofFace14(db.x);
+        // Use the two surveyed subcell heights to distinguish a smooth
+        // bevel from a support ending inside one cell. A near-vertical
+        // jump must be local to one third, with air above the lower bank.
+        float2 sampled=lerp(a0.yy,b0.yy,float2(1./3.,2./3.))+offset;
+        float3 delta=abs(float3(a0.y,sampled)-float3(sampled,b0.y));
+        float peak=max(delta.x,max(delta.y,delta.z));
+        float other=dot(delta,1.)-peak;
+        float spanXZ=length(a0.xz-b0.xz);
+        float lowerDepth=a0.y<b0.y?da.y:db.y;
+        float split=smoothstep(.018,.030,peak-lowerDepth)
+                  * smoothstep(2.6,4.0,peak/max(spanXZ,.0001))
+                  * smoothstep(1.05,1.8,peak/max(other,.0001));
+        // A diagonal can be longer than a cardinal cell even when both
+        // cross the same ledge. For a single isolated jump use the pitch,
+        // the measured discontinuity and the actual unfilled interval.
+        float abrupt=smoothstep(2.9,5.5,peak/max(.0001,other))
+                    *smoothstep(1.45,2.1,peak/pitchOf(link.x));
+        split=max(split,abrupt*exposed14(link.x,peak-lowerDepth));
+        float pivot=peak==delta.x?1./6.:peak==delta.y?.5:5./6.;
+        // A ray in the measured vertical plane has intersected an actual
+        // continuous wall. Place the upper and lower rims against this wall
+        // and solve the covered wedge in metres, not by painting opacity.
+        // p is the supported width above the step. w is a small toe beyond
+        // it. Lowering the shoulder by w*(H+du-dl)/(p+w) pays exactly
+        // for its triangular flank. No volume is minted on the low shelf.
+        uint stamp=Cuts.Load(i*24+8);
+        // Survey clearance belongs to the reconstructed support, not to
+        // the snow ledger. Interpolate the same datum as the two published
+        // vertices when a section leaves the ray where it was measured.
+        float2 datum=0.;
+        if(!ArchiveSurface14 && (stamp&0xffc00000u)==0x7fc00000u){
+            datum=max(0.,float2(asfloat(Output.Load(32*link.x+4))-a0.y-da.y,
+                                asfloat(Output.Load(32*link.y+4))-b0.y-db.y));
+        }
+        float returnSplit=split;
+        if(!ArchiveSurface14 && (stamp>>12)==0x7ffffu)
+            returnSplit*=1.-smoothstep(.0008,.0032,min(da.y,db.y));
+        if(!ArchiveSurface14 && (stamp&0xffc00000u)==0x7fc00000u && (stamp>>12)!=0x7ffffu && min(da.y,db.y)>.0012){
+            bool flip=a0.y<b0.y;
+            float3 h=flip?b0:a0,l=flip?a0:b0;
+            float du=flip?db.y:da.y,dl=flip?da.y:db.y;
+            float baseLimit=((stamp>>12)&1023u)*.0001;
+            float t=(stamp&4095u)*(1./4095.);
+            float width=t*spanXZ;
+            float rise=h.y-l.y;
+            float relief=rise+du-dl;
+            float clear=rise-dl;
+            // Allow real spill from the upper shelf into the hollow under
+            // the lowest verified point of wall. Moving the foot up by
+            // delta requires exactly half the remaining run times delta.
+            // Debit this before assigning any volume to the outer flank.
+            float lowerRun=spanXZ-width;
+            float lift=max(0.,baseLimit+.0013-dl);
+            float cost=lowerRun*lift;
+            if(rise>.001 && relief>lift+.0001 && width>.0001
+                    && cost<.74*du*width && lift<1.6*lowerRun){
+                // The buried side of an angular saddle has finite width.
+                // Relieve the pierced toe using the donor prism alone.
+                float reserveHeight=max(.00145,.36*du);
+                float shoulder=max(0.,du-reserveHeight);
+                float budget=max(0.,shoulder*width-cost)/max(.0001,relief-shoulder);
+                float toe=min(budget,min(.59*lowerRun,.52*min(du,dl)));
+                float neck=smoothstep(.0,.0013,dl+lift-baseLimit)*smoothstep(.0012,.003,min(du,dl));
+                // Interpolate the *footprint* before solving the shoulder.
+                // Interpolating two finished profiles loses triangular volume.
+                float amount=neck*smoothstep(.0,.004,clear)*split;
+                toe*=amount;
+                if(amount>0. && toe>0.){
+                    float crest=du-(toe*relief+cost)/(width+toe);
+                    float3 dir=(l-h)/spanXZ;dir.y=0.;
+                    float3 upper=h+dir*width;upper.y=h.y+crest;
+                    float3 below=upper+dir*toe;below.y=l.y+dl+lift;
+                    float2 ends=flip?datum.yx:datum;
+                    upper.y+=lerp(ends.x,ends.y,t);
+                    below.y+=lerp(ends.x,ends.y,saturate((width+toe)/spanXZ));
+                    float3 faceN=normalize(dir*(upper.y-below.y)+float3(0,toe,0));
+                    float3 topN=normalize(dir*(du-crest)+float3(0,width,0));
+                    // The flank closes into a curved saddle. Neighbouring top
+                    // tangents contribute according to the slope's run.
+                    float3 uN=normalize(topN+faceN+.61*(flip?nb:na));
+                    float3 lowerN=normalize(dir*lift+float3(0,lowerRun-toe,0));
+                    float3 bN=normalize(lerp(flip?na:nb,lowerN,saturate(lift/max(.0001,lowerRun)))+faceN+.42*lowerN);
+                    // The geometric toe width is not the optical thickness
+                    // at both endpoints. Integrate the adjoining supported
+                    // shoulder and the flank over their projected widths.
+                    // Exposure tends back to the thin limit as the neck dries.
+                    float side=smoothstep(.0,.004,clear);
+                    // Integrate the supported wedge behind the convex flank.
+                    float activeToe=min(crest+toe,.5*(width+toe));
+                    float upperDepth=lerp(crest,activeToe,side*toe/(width+toe));
+                    float lowerDepth=lerp(dl+lift,activeToe,side*toe/lowerRun);
+                    float baseSky=max(0.,max(da.x,db.x)-1.);
+                    float sky=side*neck*smoothstep(.00035,.0028,toe);
+                    float facet=1.+max(.0001,lerp(baseSky,.985,sky));
+                    // Projected coverage of a sub-grain vertical strip.
+                    float3 bankN=normalize(lerp(na,nb,flip?1.-t:t));
+                    // Estimate a tangent over the adjoining supported snow columns
+                    // before evaluating a narrow exposed ridge. At grazing angles a
+                    // single cell cut cannot define the full scattering normal.
+                    float wide=smoothstep(.18,.48,min(na.y,nb.y))
+                               *(1.-smoothstep(.52,.87,max(na.y,nb.y)));
+                    float broad=neck*max(1.-smoothstep(.0012,.0045,toe),
+                                  wide*smoothstep(.24,.83,dot(na,nb)));
+                        // Project the same mean through the two parts of the
+                        // scattering footprint instead of two unrelated films.
+                        float meanPath=(du*width+dl*lowerRun)/spanXZ;
+                        float enclosed=neck*side*saturate((lowerRun+width-toe)/spanXZ);
+                        upperDepth=lerp(upperDepth,meanPath,enclosed);
+                        lowerDepth=lerp(lowerDepth,meanPath,enclosed);
+                    uN=normalize(lerp(uN,bankN,.84*broad));
+                    bN=normalize(lerp(bN,bankN,.84*broad));
+                    // On an oblique ridge a chord does not point along
+                    // the measured outward direction. Shear both ends
+                    // by the same transverse displacement, bounded by
+                    // the paid toe and subcell width. This leaves every
+                    // height and projected trapezoid area unchanged.
+                    float3 lateral=bankN-dir*dot(bankN,dir);
+                    lateral.y=0.;
+                    float3 shift=lateral*(broad*min(.68*toe,.125*spanXZ));
+                    upper+=shift;
+                    below+=shift;
+                    uint k=N+7*i;
+                    float paired=lerp(paths.x,paths.y,flip?1.-t:t);
+                    float uTag=facet,bTag=facet;
+                    if(diffuse && max(du,dl)<.015){
+                        uTag=roofTag14(facet,lerp(upperDepth,paired,broad));
+                        bTag=roofTag14(facet,lerp(lowerDepth,paired,broad));
+                    }
+                    writePoint(k+(flip?1:0),upper,uN,uTag,upperDepth);
+                    writePoint(k+(flip?0:1),below,bN,bTag,lowerDepth);
+                    return;
+                }
+            }
+        }
+        [unroll]for(uint s=0;s<2;s++){
+            float u=(s+1)/3.;
+            float2 layer=lerp(da,db,u);
+            // Never mix encoded free-face tags (1,2) with the zero marker.
+            // That would decode an open surface as a strongly occluded lip.
+            if(max(da.x,db.x)>1. && max(da.x,db.x)<2.){
+                float exposure=lerp(max(0.,da.x-1.),max(0.,db.x-1.),u);
+                layer.x=exposure>.0001?1.+exposure:0.;
+            }
+            float3 samplePos=lerp(a0,b0,u);
+
+            float correction=offset[s];
+            // Let a buried bevel disappear as a thick pack spans it.
+            float exposed=1.-smoothstep(.0,.034,layer.y-max(.0,correction));
+            samplePos.y+=layer.y+correction*exposed;
+            // Terminate both coats at their own support instead of
+            // interpolating a snow curtain down the unsupported strip.
+            float3 rim=lerp(a0,b0,pivot);
+            rim.y=s==0?a0.y:b0.y;
+            if(!ArchiveSurface14 && (stamp>>12)==0x7ffffu){
+                // Redistribute a measured vertical film over the inclined
+                // shoulder. Leave the unsupported limit dry.
+                float3 n=normalize(lerp(na,nb,u));
+                // The normal component of a vertical film is h*cos(theta).
+                // Rotate only the slope-dependent share of that column into
+                // the surveyed normal, retaining the original length bound.
+                float roll=saturate(1.-n.y*n.y)*smoothstep(.0008,.0032,min(da.y,db.y));
+                float outward=min(.37*spanXZ,roll*layer.y);
+                samplePos+=outward*(n-float3(0,1,0));
+                float moved=length(n.xz)*outward;
+                float coverage=saturate(3.*moved/spanXZ);
+                samplePos.y+=lerp(datum.x,datum.y,u)*coverage;
+            }
+            samplePos=lerp(samplePos,rim,returnSplit);
+            if(diffuse && max(da.y,db.y)<.015)
+                layer.x=roofTag14(layer.x,lerp(paths.x,paths.y,u)*(1.-returnSplit));
+            writePoint(N+7*i+s,samplePos,normalize(lerp(na,nb,u)),layer.x,layer.y*(1.-returnSplit));
+        }
+        return;
+    }
+    bool reverse=anchor(link.x).y>anchor(link.y).y;
+    uint low=reverse?link.y:link.x,high=reverse?link.x:link.y;
+    float3 a=anchor(low),b=anchor(high);
+    uint packed=Cuts.Load(i*24+8);
+    float2 radialAxis=float2(f16tof32(packed&65535u),f16tof32(packed>>16));
+    float3 outAxis=normalize(float3(radialAxis.x,0,radialAxis.y));
+    float3 tangent=float3(-outAxis.z,0,outAxis.x);
+    float span=dot(a-b,outAxis);
+    uint crossCode=Cuts.Load(i*24+20);
+    bool turned=kind(high)==3u && (crossCode>>31)!=0u;
+    // Seven-point roof cuts encode the true exit of the upper triangle
+    // fan. The base keeps its separate radial contact representation.
+    bool measured=kind(high)==1u && (crossCode>>31)!=0u;
+    float crossAt=(turned||measured)?(crossCode&65535u)/65535.:asfloat(crossCode);
+    if(measured){
+        // Keep the crossing in its original third. At a nearly tangent
+        // bevel the last intersection alone is a poor surface estimator.
+        float bin=clamp(floor(3.*crossAt),0.,2.);
+        crossAt=lerp((bin+.5)/3.,crossAt,.42);
+    }
+    float exitRise=(float((crossCode>>16)&32767u)-16384.)*.000002;
+    float contactY=turned?((crossCode>>16)&32767u)*.0001:b.y;
+    float3 origin=lerp(b,a,crossAt);origin.y=0;
+    float dl=asfloat(Output.Load(low*32+28)),du=asfloat(Output.Load(high*32+28));
+    float lo=asfloat(Output.Load(low*32+4)),hi=asfloat(Output.Load(high*32+4));
+    float ht=hi-lo,dx=pitchOf(high);
+    uint2 owners=Cuts.Load2(i*24+12);
+    float supply=(ScratchB14.Load(SplitBytes14+4*owners.x)+ScratchB14.Load(SplitBytes14+4*owners.y))*.5e-6*dx;
+    float gap=max(.0001,b.y-a.y-loadA(low));
+    float wall=supply/max(gap,.008);
+    // Below the free surface a buried edge disappears. Use the same
+    // tangent on both sides of every diagonal, including oblique corners.
+    float burial=smoothstep(.005,.037,gap-.42*min(du,dl));
+    if((kind(high)==0u||kind(high)==3u)&&b.y-a.y>.052)burial*=smoothstep(.012,.042,gap);
+    float join=burial*smoothstep(.0,.027,ht);
+    float openSide=exposed14(high,gap);
+    join=lerp(join,1.,openSide);
+    float radius=max(.00001,min(min(.44*span,du*.76),max(0.,ht*.38)));
+    float lip=min(.0011+wall,span*(1.-crossAt)*.90);
+    float3 seatL=asfloat(Output.Load3(low*32));
+    float3 seatH=asfloat(Output.Load3(high*32));
+    float freeWidth=dot(seatL-origin,outAxis);
+    float toe=0.;
+    float settled=0.;
+    if(kind(high)==0u && b.y-a.y>.083){
+        float width=supply/max(.01,ht);
+        float room=max(.0,freeWidth-.0006);
+        float extra=max(0.,room-span*(1.-crossAt));
+        settled=smoothstep(.001,.012,width)*smoothstep(.0,.015,extra);
+        // Integrate a short concave fillet about the toe. Limit the
+        // footprint by both paid wall volume and the lower bank's span.
+        lip=min(max(.0,room),.00065+.74*width);
+        toe=min(min(2.2*width,max(.0,room-lip)),.38*max(.0,ht));
+        radius=min(min(.49*ht,.92*du),max(.0001,lip+span*crossAt*.90));
+        radius=max(.00001,radius);
+    }
+    float depth=max(.00004,ht);
+    float3 halfSize=float3(max(span*.55,radius+dx*.55),depth*.5,max(dx*1.35,radius+dx*.55));
+    float3 center=float3(lip-halfSize.x,.5*(lo+hi),0);
+    // A transverse end of the supporting shelf constrains the 3-D
+    // distance field too. The frame is centred on the sampled cut, so
+    // shift the prism along its tangent, never the shared mesh seam.
+    uint dim=abs(tangent.x)>abs(tangent.z)?0:2;
+    uint4 nearHigh=adjacent(high);
+    uint h0=nearHigh[dim],h1=nearHigh[dim+1];
+    float drop=max(.028,(b.y-a.y)*.55);
+    bool neg=h0==high||anchor(h0).y<b.y-drop;
+    bool pos=h1==high||anchor(h1).y<b.y-drop;
+    float endSign=((pos?1.:0.)-(neg?1.:0.))*sign(dim==0?tangent.x:tangent.z);
+    float transverse=endSign*(halfSize.z-radius*.44);
+    float scatterLo=asfloat(Output.Load(low*32+24));
+    float scatterHi=asfloat(Output.Load(high*32+24));
+    float3 nL=asfloat(Output.Load3(low*32+12));
+    float3 nH=asfloat(Output.Load3(high*32+12));
+    // A real air gap or a dry side never goes through the union.
+    float cover=min(lo,hi)-b.y;
+    float run=dot(seatL-seatH,outAxis);
+    bool unionActive=!ArchiveSurface14 && join<.0001 && cover>.002
+                     && run>dx*.4 && abs(ht)<.99*dx;
+    float volumeShift[9];
+    [unroll]for(uint zero=0;zero<9;zero++)volumeShift[zero]=0.;
+    // A plane with a shared tangent is already the correct zero set.
+    // Avoid embossing submerged solid edges into otherwise smooth snow.
+    float3 chord=seatL-seatH;
+    // At a turned wall many triangulation edges meet at the same
+    // horizontal contour. Use a compact world-space reconstruction of
+    // the wet lower bank there, independent of which diagonal crossed it.
+    // Neighbours in the upper drum, walls or the free void have no vote.
+    float bankY=lo;
+    float3 bankN=nL;
+    float bankDepth=dl;
+    [branch]if(turned && openSide>0. && dl>.0005){
+        float mass=0.,area=0.,path=0.;
+        float3 slopes=0.;
+        [loop]for(int u=-4;u<=4;u++){
+            uint col=low;
+            [unroll]for(int x=0;x<4;x++){
+                if(x<abs(u))col=adjacent(col)[u<0?0:1];
+            }
+            [loop]for(int stepZ=-4;stepZ<=4;stepZ++){
+                uint sampleId=col;
+                [unroll]for(int z=0;z<4;z++){
+                    if(z<abs(stepZ))sampleId=adjacent(sampleId)[stepZ<0?2:3];
+                }
+                float3 ground=anchor(sampleId);
+                float2 offset=ground.xz-origin.xz;
+                float r=saturate(1.-dot(offset,offset)/(.033*.033));
+                float areaWeight=r*r*r;
+                float level=asfloat(Output.Load(32*sampleId+4));
+                // The sloped stone and the flat seat belong to one wet
+                // shelf. A hard 2 mm test switched entire stencils at a
+                // single bevel sample, even with 14 mm of connected snow.
+                float hdiff=abs(ground.y-a.y);
+                float support=min(level,lo)-max(ground.y,a.y);
+                areaWeight*=smoothstep(.0002,.0027,support)
+                   *(1.-smoothstep(.011,.026,hdiff));
+                if(areaWeight<=0.)continue;
+                area+=areaWeight;
+                mass+=areaWeight*(level-lo);
+                slopes+=areaWeight*asfloat(Output.Load3(sampleId*32+12));
+                path+=areaWeight*asfloat(Output.Load(sampleId*32+28));
+            }
+        }
+        float mean=lo+mass/max(.0001,area);
+        if(area>.001){
+            bankN=normalize(slopes+.00001*nL);
+            bankDepth=path/area;
+        }
+        // Keep the reconstructed line inside the wet column. The
+        // lower stone may be undercut, never bridge the exposed wall.
+        bankY=clamp(mean,a.y+.0002,min(contactY-.0001,lo+min(.86*dl,.62*gap)));
+    }
+    float liftH=0.,filmDelta=0.;float2 gradeL=0.,smoothFacing=outAxis.xz;
+    [branch]if(kind(high)==1u && !ArchiveSurface14 && openSide>0. && b.y-a.y>.018){
+        float confidence=smoothstep(.018,.033,b.y-a.y);
+        liftH=confidence*arrisHeight14(high,origin,dx,du,outAxis.xz,filmDelta,smoothFacing);
+        smoothFacing=normalize(lerp(outAxis.xz,smoothFacing,confidence));
+        // Follow a verified lip even under a thin film. A thick bonded
+        // bank can carry the shared free-surface grade over the joint.
+        if(measured){
+            float delta=clamp(exitRise-liftH,-.24*dx,.24*dx);
+            liftH+=delta*.19*(1.-smoothstep(.35*dx,1.8*dx,du));
+        }
+        filmDelta*=confidence;
+        gradeL=confidence*shelfGrade14(low,dx,b.y-a.y);
+    }
+    float residual=max(abs(dot(nL,chord)),abs(dot(nH,chord)));
+    float bending=smoothstep(.008,.20,residual/max(dx,length(chord)));
+    // The local contact reconstruction has compact support. Beyond
+    // two cells of connected cover the buried stone cannot perturb
+    // the surface gradient through the interpolated cut vertices.
+    if(kind(high)==3u)bending*=1.-smoothstep(.65*dx,2.*dx,cover);
+    // The coping contact has a 0.54-cell radius. Once the connected
+    // neck exceeds it, keep the equal-area chord. An exposed sill
+    // retains its turn, a buried one no longer embosses each tread.
+    if(kind(high)==0u)bending*=1.-smoothstep(.18*dx,.65*dx,cover);
+    unionActive=unionActive && bending>0.;
+    [branch]if(unionActive){
+        mergedProfile14(seatL,seatH,origin,outAxis,tangent,endSign,dx,cover,volumeShift);
+        [unroll]for(uint m=1;m<8;m++)volumeShift[m]*=bending;
+    }
+    [unroll]for(uint j=0;j<7;j++){
+        float s=(j+1)*.125;
+        float3 q;float3 normal;
+        float optical;
+        if(j<3){
+            float u=j*.5;
+            float foot=toe>0.?toe:min(max(.0,freeWidth-lip)*.94,max(0.,ht)*.19);
+            q=float3(lip+foot*(1.-u)*(1.-u),lo+u*u*foot,0.);
+            normal=normalize(lerp(nL,outAxis,u));
+            optical=lerp(dl,wall,u);
+        }else if(j==3){
+            q=float3(lip,lo+max(0.,ht)*.5,0);
+            normal=outAxis;optical=wall;
+        }else{
+            float ang=(j-4)*.7853981634;
+            float3 ray=float3(cos(ang),sin(ang),0.);
+            q=isoCorner(center,halfSize,ray,radius,transverse);
+            float3 gradient=normalize(max(abs(q-center)-halfSize+radius,0.)*sign(q-center));
+            q.z-=transverse;
+            float3 crest=normalize(lerp(outAxis,nH,ray.y));
+            normal=normalize(crest*length(gradient.xy)+tangent*gradient.z);
+            optical=lerp(wall,du,ray.y);
+        }
+        // Keep both snowbanks attached to their own shelf. The middle
+        // samples follow the open gap with zero optical depth so the cut
+        // topology cannot form an opaque vertical curtain in any pass.
+        if(openSide>0.){
+            float cap=min(radius,.42*max(0.,hi-b.y));
+            if(j<4){
+                float foot=min(.32*max(0.,freeWidth),min(.18*dl,.18*gap));
+                // Evaluate the lower snow plane at the surveyed contact,
+                // using its one-sided tangent. Repeating the centre sample
+                // on diagonal cuts makes the lower line into a staircase.
+                float approach=kind(high)==3u?clamp(dot(nL,outAxis)/max(.55,nL.y),-.54,.54):0.;
+                float toeY=lo+clamp(approach*(freeWidth-foot),-.30*dl,.35*gap);
+                float3 ledge=float3(foot,toeY,0.);
+                float depthL=dl;
+                if(j==1){ledge.x=0.;ledge.y+=foot;depthL=0.;}
+                if(j==2){ledge.x=0.;ledge.y+=.34*gap;depthL=0.;}
+                if(j==3){ledge.x=0.;ledge.y=lerp(toeY,b.y,.68);depthL=0.;}
+                if(turned && j<3){
+                    // The stone recedes below the outer land. Evaluate the
+                    // inverse section at the bank height. Below the 19 mm
+                    // vertical band a 20 mm rounded heel meets a straight
+                    // taper. Both value and derivative match at the join.
+                    float inset=max(0.,(length(radialAxis)-1.)*.01);
+                    toeY=lerp(toeY,bankY,smoothstep(.0005,.0025,dl));
+                    ledge.y=toeY;
+                    depthL=bankDepth;
+                    float below=clamp(contactY-.019-toeY,0.,.052);
+                    float recess=inset*(below<.020?25.*below*below:below-.010)/.042;
+                    // Continue the bank to its real contact, with the
+                    // zero-coverage samples behind the receding silhouette.
+                    // Do not stretch the vertical stone into an ice skirt.
+                    if(j==1){
+                        ledge.x=-recess-.00010;
+                        ledge.y=toeY+min(.00056,.09*bankDepth);
+                        depthL=bankDepth;
+                    }
+                    if(j==2){
+                        ledge.x=-recess-.00018;
+                        ledge.y=toeY+min(.00082,.135*bankDepth);
+                        depthL=0.;
+                    }
+                }
+                if(j<3)ledge.y+=clamp(dot(gradeL,origin.xz+ledge.x*outAxis.xz-a.xz),-.85*dx,.85*dx);
+                q=lerp(q,ledge,openSide);
+                normal=normalize(lerp(normal,(turned && j<3)?bankN:(j==0?nL:outAxis),openSide));
+                optical=lerp(optical,depthL,openSide);
+            }else{
+                float u=(j-4)*.5;
+                float3 crown=float3(min(lip,.22*dx)*(1.-u*u),lerp(b.y,hi,1.-(1.-u)*(1.-u)),0.);
+                if(kind(high)==3u){
+                    // Follow the surveyed polygon. The roll belongs to the
+                    // wet shelf and turns back into the stone at its tip.
+                    // At a convex corner two open faces share the same small
+                    // shoulder. Shorten the overhang and roll it away from
+                    // both stone edges as the transverse support runs out.
+                    float reach=min(.65*dx,.67*du);
+                    // The intersection of two outward rolls is a quadrant,
+                    // not two extruded caps. Evaluate its other support by
+                    // walking tangentially on the upper surface.
+                    float sideRoom=.1;
+                    [unroll]for(int turnSide=0;turnSide<2;turnSide++){
+                        uint at=high;
+                        [loop]for(int jx=0;jx<4;jx++){
+                            uint nd=adjacent(at)[dim+turnSide];
+                            if(nd==at || anchor(nd).y<b.y-drop){
+                                sideRoom=min(sideRoom,(jx+.5)*dx);
+                                break;
+                            }
+                            at=nd;
+                        }
+                    }
+                    float bendRadius=min(.045,.013+1.62*du);
+                    float pen=max(0.,bendRadius-sideRoom);
+                    float retreat=bendRadius-sqrt(max(0.,bendRadius*bendRadius-pen*pen));
+                    float roundness=pen/bendRadius;
+                    float theta=u*1.57079632679;
+                    // Reconstruct from the actual plane at the surveyed edge,
+                    // not the variable distance to the last grid centre.
+                    float slope=dot(nH,outAxis)/max(.4,nH.y);
+                    float corrected=max(b.y,hi-clamp(slope*span*crossAt,-.003,.003));
+                    // The outer contact may recede, but the crest remains
+                    // between it and the high sample. Never fold the cap.
+                    float back=min(retreat,.72*span*crossAt+.78*reach);
+                    if(turned){
+                        // No end cap on a continuous convex ring. Use radial
+                        // travel from the true contour, never the grid corner.
+                        roundness=0.;back=0.;
+                        corrected=contactY+du+min(.004,.29*du);
+                        reach=min(.0034,.56*du);
+                    }
+                    crown.x=reach*(cos(theta)-.2*(1.-u)*(1.-u))-back*cos(theta);
+                    crown.y=lerp(contactY,corrected,sin(theta)*(1.-.32*roundness*(1.-u)));
+                    if(turned)cap=min(.002,cap);
+                    cap=0.;
+                }
+                crown.x-=cap*u*u;
+                // Contact and crest use one fitted profile. Keep the last
+                // edge attached to its own upper seat, and do not bridge air.
+                crown.y+=liftH+filmDelta*u*(2.-u);
+                if(kind(high)==1u && !ArchiveSurface14){
+                    // Survey clearance belongs under the pack. Counting
+                    // that distance as snow makes thin lips stretch into
+                    // triangular curtains when a chord grazes the wall.
+                    float baseLift=max(0.,hi-du-b.y);
+                    crown.y+=baseLift*(1.-u)*(1.-u);
+                    // Return to the surveyed support at the base. The
+                    // two segments rise by 3/4 and 1/4 of the film.
+                    // Their signed overhang areas cancel when the mid
+                    // point extends by one quarter of the retreat.
+                    // Use a continuous support limiter. Axial and diagonal
+                    // chords can alternate along the same surveyed edge.
+                    // Avoid a kink where the film radius starts to exceed
+                    // the measured approach, especially at narrow half cuts.
+                    float room=.78*span*crossAt;
+                    float radiusH=min(.76*dx,.83*max(0.,du+filmDelta));
+                    float retreat=radiusH*room*rsqrt(max(1.e-14,room*room+radiusH*radiusH));
+                    crown.x=retreat*(j==5?.25:j==6?-1.:0.);
+                }
+                q=lerp(q,crown,openSide);
+                float3 roll=float3(smoothFacing.x,0.,smoothFacing.y);
+                normal=normalize(lerp(normal,normalize(lerp(roll,nH,u)),openSide));
+                optical=lerp(optical,(du+filmDelta)*saturate(u*1.6),openSide);
+            }
+        }
+        // When buried, the free surface owns the cell, independent of
+        // the submerged contact topology. Avoid inside-out flanks.
+        normal=normalize(normal+float3(0,settled*(.28+1.4*abs(.5-s)),0));
+        float3 planar=lerp(float3(freeWidth,lo,0),float3(dot(seatH-origin,outAxis),hi,0),s);
+        planar.z=dot(lerp(seatL,seatH,s)-origin,tangent);
+        q=lerp(planar,q,join);
+        optical=lerp(lerp(dl,du,s),optical,join);
+        normal=normalize(lerp(lerp(nL,nH,s),normal,join));
+        float3 w=origin+q.x*outAxis+q.z*tangent;w.y=q.y;
+        if(unionActive){
+            w.y+=volumeShift[j+1];
+            float slope=(volumeShift[j+2]-volumeShift[j])*4./run;
+            normal=normalize(normal+outAxis*slope*normal.y);
+        }
+        // A 7-sample section can meet a 2-sample bevel on the adjacent
+        // diagonal. A continuous coating must carry its incident tangent
+        // towards both seats. Gate by coverage, never bridge a dry cut.
+        if(measured && !ArchiveSurface14 && min(du,dl)>.0012){
+            float3 support=normalize(lerp(nL,nH,s)+float3(0,.0001,0));
+            float bond=smoothstep(.0012,.0035,min(du,dl));
+            float close=1.-smoothstep(.017,.041,gap);
+            float sideMatch=smoothstep(-.05,.43,dot(normal,support));
+            normal=normalize(lerp(normal,support,.68*join*bond*close*sideMatch));
+        }
+        float lipWeight=.22*join;
+        if(join<.0001 && (hasRoofPath14(scatterLo)||hasRoofPath14(scatterHi))){
+            // An inundated seven-sample rim is part of the continuous
+            // coat too. Never interpolate the bits of a packed tag.
+            float sky=lerp(max(0.,roofFace14(scatterLo)-1.),max(0.,roofFace14(scatterHi)-1.),s);
+            float path=lerp(roofPath14(scatterLo,dl),roofPath14(scatterHi,du),s);
+            lipWeight=roofTag14(1.+min(.985,sky),min(.016,path));
+        }else if(join<.0001 && (scatterLo>=4. || scatterHi>=4.)){
+            float loPath=scatterLo>=4.?scatterLo-4.:scatterLo>=2.?scatterLo-2.:dl;
+            float hiPath=scatterHi>=4.?scatterHi-4.:scatterHi>=2.?scatterHi-2.:du;
+            lipWeight=4.+lerp(loPath,hiPath,s);
+        }else if(join<.0001 && (scatterLo>=2. || scatterHi>=2.))
+            lipWeight=lerp(scatterLo>=2.?scatterLo:2.+dl,scatterHi>=2.?scatterHi:2.+du,s);
+        writePoint(N+7*i+(reverse?6-j:j),w,normal,lipWeight,optical);
+    }
+}
+
+// Free boundaries are neither a step nor an opening to be bridged. Continue
+// the upper half-edge into its own bed with capped, tangent-continuous turns.
+// The graph gives a distinct, consistently directed frame per boundary fan.
+[numthreads(128,1,1)]
+void CloseRim(uint i:SV_DispatchThreadID){
+    if(i>=Edges)return;
+    uint2 link=Cuts.Load2(i*24);
+    if(link.x!=link.y)return;
+    uint k=link.x;
+    uint packed=Cuts.Load(i*24+8);
+    float3 outward=normalize(float3(f16tof32(packed&65535u),0,f16tof32(packed>>16)));
+    float3 start=asfloat(Output.Load3(k*32));
+    float3 up=asfloat(Output.Load3(k*32+12));
+    float d=asfloat(Output.Load(k*32+28));
+    uint node=k;
+    if(k>=N){
+        uint2 banks=Cuts.Load2(((k-N)/7)*24);
+        node=anchor(banks.x).y<anchor(banks.y).y?banks.x:banks.y;
+    }
+    float dx=pitchOf(node);
+    float height=max(0.,start.y-anchor(node).y);
+    // A cut on a raised end tile may span the entire exposed ceramic
+    // wall. Close the snow coat against its local support only.
+    if(k>=N)height=min(height,d+min(.002,.25*d));
+    if(k<N && kind(k)==0u && !ArchiveSurface14){
+        float buried=HasApron14!=0?asfloat(Output.Load((N+7*i)*32)):0.;
+        float width=cohesiveReach14(k,loadA(k),dx);
+        [unroll]for(uint j=0;j<7;j++){
+            float u=(j+1)/7.;
+            float3 r=start+outward*(4.*width*u*(1.-u));
+            // The longitudinal riser has borrowed part of the top
+            // strip. Decay that shear before the underside meets stone.
+            r.z=lerp(start.z,anchor(k).z,u*u*(3.-2.*u));
+            r.y-=height*u*(1.8-.8*u);
+            float3 nr=outward*(height*(1.8-1.6*u))+float3(0,4.*width*(1.-2.*u),0);
+            nr.z+=up.z*abs(nr.y)*(1.-u)/max(.2,up.y);
+            float3 normal=normalize(nr+up*1.e-9);
+            float edgeTag=asfloat(Output.Load(k*32+24));
+            writePoint(N+7*i+j,lerp(r,start,buried),normal,lerp(edgeTag>=2.?0.:edgeTag,1.,u),d*(1.-.86*u*u));
+        }
+        return;
+    }
+    if(k<N && kind(k)==3u && rimDistance14(k)<=dx+.0001 && d>.00005){
+        float width=bankWidth14(d/split14);
+        float3 origin=anchor(k);
+        // Keep the photographic lip attached to the same contact as
+        // the seven return vertices, including beside a diagonal corner.
+        // Include the zero of bankTangent14, so no triangle flattens
+        // the silhouette across the turn. On either side choose knots
+        // of equal maximum perpendicular chord error (width/depth .86
+        // and .527). Interpolate for capped banks without extra strips.
+        const float freeY[7]={.272011,.217196,.164293,.119609,.078817,.039370,0.};
+        const float tallY[7]={.272322,.217196,.159918,.113331,.072889,.035695,0.};
+        float capped=saturate((.86-width*split14/d)/(.86-.527));
+        [unroll]for(uint s=0;s<7;s++){
+            float cs=lerp(freeY[s],tallY[s],capped);
+            float v=1.-cs/split14,sn=sqrt(1.-cs*cs);
+            float3 rimVertex=origin+outward*(width*bankX14(sn,cs));
+            rimVertex.y+=height*(1.-v);
+            float3 tangent=outward*(height*sn/split14)+float3(0,width*bankTangent14(sn,cs),0);
+            float3 norm=normalize(lerp(up,normalize(tangent+float3(0,1.e-8,0)),smoothstep(0.,.39,v)));
+            writePoint(N+7*i+s,rimVertex,norm,1.985,lerp(d,.12*d,v*v));
+        }
+        return;
+    }
+    // Only half a survey cell belongs to this free edge. A full
+    // radius beyond the cell intersects the embossed vertical face.
+    float radius=min(.48*height,.022)*smoothstep(.0001,.01,d);
+    float overhang=min(.47*dx,radius);
+    // Tile-end and landing relief is often narrower than the snow is deep.
+    // Keep the measured half-cell envelope, but carry curvature through
+    // the complete return instead of extruding three vertical strips.
+    // A tile has much less space under the roll than a platform.
+    // Shear the section in gravity by sin^2(theta), keeping its area
+    // and both contacts fixed. Put a vertex at the outermost silhouette
+    // where the half-cell permits it. Narrow sections need more height
+    // resolution to avoid replacing one tall facet with two.
+    bool tile=kind(node)==1u;
+    float fit=tile?smoothstep(.285,.38,overhang/max(height,.00001)):0.;
+    // Normalized area of the two polygons is 7/4*sin(pi/7). The shear
+    // coefficient solves that equality for three upper and four lower
+    // spans. The cross term corrects the area on interpolated profiles.
+    // With little space outside the ceramic, the lower flank of
+    // the sheared return can be steeper than the upper one. Reduce
+    // the shear continuously as the free width approaches zero.
+    float aspect=overhang/max(height,.00001);
+    float skew=tile?.25595757*smoothstep(.120,.168,aspect):0.;
+    // On the symmetric seven-span arc, move the two central samples
+    // closer in height. Repay the area at the adjacent knots. The
+    // ratio is (sin(3a)-sin(2a))/(sin(3a)-sin(a)), a=pi/7.
+    // Fade out before the three/four span distribution takes over.
+    float roundoff=tile?.020*smoothstep(.132,.169,aspect)*(1.-smoothstep(.243,.285,aspect)):0.;
+    float radiusScale=1./(1.-.015259142*fit*(1.-fit));
+    [unroll]for(uint j=0;j<7;j++){
+        float u=(j+1)/7.;
+        float sn=sin(3.14159265*u),cs=cos(3.14159265*u);
+        float a=j<3?(j+1)/6.:.5+(j-2.)/8.;
+        float sa=sin(3.14159265*a),ca=cos(3.14159265*a);
+        float x=lerp(sn,sa,fit)*radiusScale;
+        float y=.5*(1.-lerp(cs,ca,fit)-skew*lerp(sn*sn,sa*sa,fit));
+        float offset=j==2?1.:j==3?-1.:j==1?-.35689587:j==4?.35689587:0.;
+        y+=offset*roundoff;
+        float dxdt=lerp(cs,ca,fit)*radiusScale;
+        float dydt=lerp(sn*(.5-skew*cs),sa*(.5-skew*ca),fit);
+        float rate=(j==0||j==5)?-.35689587:(j==1||j==4)?1.:(j==2||j==3)?-.64310413:0.;
+        dydt+=rate*(3.5/3.14159265)*roundoff;
+        float3 r=start+outward*(overhang*x);
+        r.y-=height*y;
+        float3 tangent=outward*(height*dydt)+float3(0,overhang*dxdt,0);
+        u=lerp(u,a,fit);
+        float3 norm=dot(tangent,tangent)>1.e-17?normalize(lerp(up,normalize(tangent),smoothstep(0.,.39,u))):up;
+        writePoint(N+7*i+j,r,norm,kind(node)==1u?1.985:u,min(d,height)*(1.-.84*u*u));
+    }
+}
+// A fan and its neighbours can describe different oblique projections of
+// the same tile. Fit the live, wet crest in world space after all contours
+// are complete. B is free after Contour. No writes to storage or bed.
+uint CrestCount14;
+uint crestPoint14(uint cut,out int step){
+    uint2 link=Cuts.Load2(24*cut);
+    bool reverse=anchor(link.x).y>anchor(link.y).y;
+    if(Cuts.Load(cut*24+12)==0xffffffffu){
+        step=0;
+        return N+7*cut+(reverse?0u:1u);
+    }
+    step=reverse?-1:1;
+    return N+7*cut+(reverse?1u:5u);
+}
+[numthreads(128,1,1)]
+void FitCrest14(uint i:SV_DispatchThreadID){
+    if(i>=CrestCount14)return;
+    uint table=Edges*24+i*64;
+    uint cut=Cuts.Load(table);
+    int direction;
+    uint center=crestPoint14(cut,direction);
+    float3 pos=asfloat(Output.Load3(32*center));
+    float3 levels=float3(asfloat(Output.Load(32*uint(int(center)-direction)+4)),pos.y,
+                         asfloat(Output.Load(32*uint(int(center)+direction)+4)));
+    float path=asfloat(Output.Load(32*center+28));
+    uint2 ends=Cuts.Load2(24*cut);
+    float3 a=anchor(ends.x),b=anchor(ends.y);
+    float dx=pitchOf(ends.x);
+    float lower=min(a.y,b.y)+loadA(a.y<b.y?ends.x:ends.y);
+    if(direction==0)path=max(path,.65*loadA(a.y>b.y?ends.x:ends.y));
+    float wet=smoothstep(.00025,.00145,path)*smoothstep(.007,.018,max(a.y,b.y)-lower);
+    float3 offset=0.;
+    float2 transverse=0.;
+    if(wet>0.){
+        float3 moment=0.,vertical=0.;
+        float3 cov=0.;
+        float2 crossY=0.;
+        // Axial cuts and short diagonal cuts may alternate along the
+        // same curve. Count a short chord by its support, not as a second
+        // full sample. Estimate the local quadrature from the undeformed
+        // published positions, before any thread is allowed to move them.
+        float4 fit=CrestResponse14;
+        float radius=fit.w<0.&&fit.w>=-3.?-fit.w:1.30;
+        float gain=fit.w<0.&&fit.w>=-3.?fit.z:(fit.w>0.?0.:.25);
+        float3 cloud[15];
+        uint count=0;
+        [loop]for(uint k=1;k<16;k++){
+            uint neighbor=Cuts.Load(table+k*4);
+            if(neighbor==cut)break;
+            int sign;
+            uint at=crestPoint14(neighbor,sign);
+            cloud[k-1]=(asfloat(Output.Load3(32*at))-pos)/dx;
+            count++;
+        }
+        float total=0.;
+        [loop]for(uint j=1;j<16;j++){
+            uint edge=Cuts.Load(table+j*4);
+            if(edge==cut)break;
+            int side;
+            uint n=crestPoint14(edge,side);
+            float3 r=cloud[j-1];
+            float3 pointOnFan=asfloat(Output.Load3(32*n));
+            float v=asfloat(Output.Load(32*n+28));
+            if(side==0){
+                uint2 pair=Cuts.Load2(edge*24);
+                v=max(v,.65*loadA(anchor(pair.x).y>anchor(pair.y).y?pair.x:pair.y));
+            }
+            float w=saturate(1.-dot(r,r)/25.);
+            w=w*w*smoothstep(.00025,.00145,v);
+            if(gain>0.){
+                float density=saturate(1.-dot(r,r)/(radius*radius));
+                [loop]for(uint p=0;p<count;p++){
+                    float3 sep=r-cloud[p];
+                    density+=saturate(1.-dot(sep,sep)/(radius*radius));
+                }
+                // Unit weight for isolated samples. Preserve the confidence
+                // of a regularly sampled row with the same nominal pitch.
+                float regular=1.+2.*saturate(1.-1./(radius*radius));
+                w*=lerp(1.,regular/max(1.,density),gain);
+            }
+            float3 heights=float3(asfloat(Output.Load(32*uint(int(n)-side)+4)),pointOnFan.y,
+                                  asfloat(Output.Load(32*uint(int(n)+side)+4)));
+            // Chords have no roll section of their own.
+            float3 dz=(heights-levels)/dx;
+            vertical+=w*((side==0 || direction==0)?r.yyy:dz);
+            moment+=w*r;total+=w;
+            cov+=w*float3(r.x*r.x,r.x*r.z,r.z*r.z);
+            crossY+=w*r.xz*r.y;
+        }
+        // Orthogonal displacement only. Retain the order along the
+        // tangent; leave endpoints, corners and open gaps independent.
+        float3 avg=moment/max(.001,total);
+        cov=cov/max(.001,total)-float3(avg.x*avg.x,avg.x*avg.z,avg.z*avg.z);
+        crossY=crossY/max(.001,total)-avg.xz*avg.y;
+        float2 t=float2(cov.x-cov.z,2.*cov.y);
+        float len=length(t);
+        float lambda=.5*(cov.x+cov.z+len);
+        t/=max(.0001,len);
+        float2 along=.5*(avg.xz+float2(dot(t,avg.xz),t.y*avg.x-t.x*avg.z));
+        float trust=smoothstep(.45,2.4,total)*smoothstep(.24,.84,len/max(.01,lambda));
+        // Transport the three vertical samples independently along
+        // the same fitted line. Keep the two horizontal coordinates of
+        // each surveyed chord, especially at alternating diagonals.
+        float3 target=vertical/max(.001,total)-dot(crossY,along)/max(.08,lambda);
+        // The fit is measured along the inclined crest. Strengthen it
+        // only on long, well-observed spans; a junction or an open end
+        // has a short one-sided lever arm and must retain its relief.
+        float coverage=saturate(1.-dot(along,along)/max(.08,lambda));
+        float coherence=smoothstep(.72,.96,len/max(.01,lambda));
+        // Project height covariance onto the surveyed centreline.
+        // On a bend follow the shared curve. On a steep climb retain
+        // the local seat so unequal chord lengths do not flatten the lip.
+        float2 incline=.5*(crossY+float2(dot(t,crossY),t.y*crossY.x-t.x*crossY.y))/max(.08,lambda);
+        float grade=length(incline);
+        float blend=coverage*coherence*smoothstep(.22,.44,grade);
+        float4 response=fit.w>0.?fit:float4(.36,-.32,.32,.44);
+        if(fit.w<0.&&fit.w>=-3.)response.xy=fit.xy;
+        float strength=.51+blend*lerp(response.x,response.y,smoothstep(response.z,response.w,grade));
+        offset=dx*wet*trust*strength*target*rsqrt(1.+target*target/.78);
+        // A grid diagonal changes both the silhouette and the elevation.
+        // Pull the whole rolled cross-section onto the same fitted line in
+        // plan. Project away the longitudinal component so samples cannot
+        // exchange order. Limit excursion at the last wet support.
+        float3 plan=fit.w < -5. && fit.w>=-7. ? fit.xyz : float3(.11,.04,.065);
+        float2 residual=avg.xz-along;
+        // At the flat seat the crest meets a separately anchored tile.
+        // Taper into the join instead of changing the contact tangent.
+        float gate=wet*coherence*coverage*trust*smoothstep(.018,.165,grade);
+        float correction=lerp(plan.x,plan.y,smoothstep(.27,.46,grade));
+        float reach=min(plan.z*dx,.38*path);
+        transverse=residual*(gate*min(dx*correction,reach/max(.0001,length(residual))));
+        float3 finalY=levels+offset;
+        offset.x=min(offset.x,finalY.y-levels.x);
+        offset.z=max(offset.z,finalY.y-levels.z);
+    }
+    // A wet upper node may be visible through its own translucent
+    // return when the fitted crest climbs away from the raw tile seat.
+    // Constrain the same upper node, not an additional overlapping cap.
+    uint top=a.y>b.y?ends.x:ends.y;
+    float3 seat=asfloat(Output.Load3(32*top));
+    float layer=asfloat(Output.Load(32*top+28));
+    float goal=seat.y;
+    if(direction!=0 && wet>0. && layer>.00025){
+        float span=length(pos.xz-seat.xz);
+        float contact=levels.y+offset.y;
+        float limit=headAt(top,layer)+min(.91*dx,1.12*layer);
+        float projected=contact+.20*path-.18*span;
+        float trust=wet*smoothstep(.00025,.00145,layer)*(1.-smoothstep(.85,1.6,span/dx));
+        goal=lerp(goal,max(goal,min(projected,limit)),trust);
+    }
+    // Reuse the depth scratch. Millimetre-scaled half precision
+    // for the two outer offsets, full precision for the shared seat.
+    uint pair=f32tof16(offset.x*1024.) | (f32tof16(offset.z*1024.)<<16);
+    uint across=f32tof16(transverse.x*1024.) | (f32tof16(transverse.y*1024.)<<16);
+    ScratchB14.Store4(SplitBytes14+i*16,uint4(pair,asuint(offset.y),asuint(goal),across));
+}
+[numthreads(128,1,1)]
+void ApplyCrest14(uint i:SV_DispatchThreadID){
+    if(i>=CrestCount14)return;
+    uint4 bits=ScratchB14.Load4(SplitBytes14+i*16);
+    float2 lateral=float2(f16tof32(bits.w&65535u),f16tof32(bits.w>>16))/1024.;
+    float3 shift=float3(f16tof32(bits.x&65535u)/1024.,asfloat(bits.y),f16tof32(bits.x>>16)/1024.);
+    uint cut=Cuts.Load(Edges*24+i*64);
+    int step;
+    int center=int(crestPoint14(cut,step));
+    if(step==0){
+        float3 p=asfloat(Output.Load3(32*center));
+        p.xz+=lateral;
+        p.y+=shift.y*.65;
+        Output.Store3(32*center,asuint(p));
+        return;
+    }
+    // Adjacent axial and diagonal cuts share the seat. A monotone
+    // compare/exchange makes the result independent of dispatch order,
+    // including buildings below the world origin.
+    uint2 ends=Cuts.Load2(24*cut);
+    uint address=32u*(step<0?ends.x:ends.y)+4;
+    uint old;
+    Output.InterlockedAdd(address,0u,old);
+    [allow_uav_condition]while(asfloat(bits.z)>asfloat(old)){
+        uint seen;
+        Output.InterlockedCompareExchange(address,old,bits.z,seen);
+        if(seen==old)break;
+        old=seen;
+    }
+    [unroll]for(int k=-1;k<=1;k++){
+        uint at=32u*uint(center+k*step);
+        float3 p=asfloat(Output.Load3(at));
+        p.xz+=lateral;
+        p.y+=shift[k+1];
+        Output.Store3(at,asuint(p));
+    }
+}
+
+// Reconstruct a normal on the actual post-settlement surface. The two
+// height passes change the tangent along the crest. The transverse roll
+// still belongs to the individual ceramic seat. Gather first, then commit
+// all three normals together, without reading another lane's writes.
+uint packCrest14(float3 n){
+    n/=max(.00001,abs(n.x)+abs(n.y)+abs(n.z));
+    float2 o=n.xz;
+    if(n.y<0.)o=(1.-abs(o.yx))*float2(o.x>=0.?1.:-1.,o.y>=0.?1.:-1.);
+    uint2 bits=uint2(round(saturate(.5*o+.5)*65534.));
+    return bits.x|(bits.y<<16);
+}
+float3 unpackCrest14(uint bits){
+    float2 p=float2(bits&65535u,bits>>16)/32767.-1.;
+    float3 n=float3(p.x,1.-abs(p.x)-abs(p.y),p.y);
+    n.xz-=saturate(-n.y)*float2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.);
+    return normalize(n);
+}
+uint finishCrest14(float3 n,float3 gathered,float3 tangent,float trust){
+    if(dot(n,n)<.5 || trust<.001)return 0xffffffffu;
+    float3 smoothN=normalize(gathered);
+    float error=dot(smoothN,tangent);
+    float3 orthogonal=smoothN-error*tangent;
+    float4 f=CrestResponse14.w < -3. && CrestResponse14.w >= -5. ? CrestResponse14:float4(.065,1.,.012,-4.);
+    float weight=trust*(1.-smoothstep(.36,.75,abs(error)));
+    float3 frame=lerp(smoothN,orthogonal,f.y);
+    float coeff=lerp(f.x,f.z,smoothstep(.28,.48,abs(tangent.y)));
+    if(weight*coeff<.00001)return 0xffffffffu;
+    return packCrest14(normalize(lerp(n,frame,weight*coeff)));
+}
+[numthreads(128,1,1)]
+void CrestFrame14(uint i:SV_DispatchThreadID){
+    if(i>=CrestCount14)return;
+    uint table=Edges*24+i*64,cut=Cuts.Load(table);
+    int step;
+    int center=int(crestPoint14(cut,step));
+    float3 pos=asfloat(Output.Load3(32*center));
+    float path=asfloat(Output.Load(32*center+28));
+    uint2 ends=Cuts.Load2(24*cut);
+    float dx=pitchOf(ends.x);
+    uint3 bits=uint3(0xffffffffu,0xffffffffu,0xffffffffu);
+    float wet=smoothstep(.00025,.00145,path);
+    if(wet>0.){
+        float3 moment=0.,cov=0.;
+        float2 crossY=0.;
+        float total=0.;
+        float3 normals[3],gather[3];
+        [unroll]for(int k=0;k<3;k++){
+            normals[k]=asfloat(Output.Load3(32*(center+(k-1)*step)+12));
+            gather[k]=normals[k];
+        }
+        [loop]for(uint j=1;j<16;j++){
+            uint edge=Cuts.Load(table+j*4);
+            if(edge==cut)break;
+            int side;
+            int other=int(crestPoint14(edge,side));
+            float3 r=(asfloat(Output.Load3(32*other))-pos)/dx;
+            float w=saturate(1.-dot(r,r)/16.);
+            w=w*w*smoothstep(.00025,.00145,asfloat(Output.Load(32*other+28)));
+            moment+=w*r;total+=w;
+            cov+=w*float3(r.x*r.x,r.x*r.z,r.z*r.z);
+            crossY+=w*r.xz*r.y;
+            [unroll]for(int m=0;m<3;m++){
+                float3 n=asfloat(Output.Load3(32*(other+(m-1)*side)+12));
+                if(m==1 || (side!=0&&step!=0))
+                    gather[m]+=w*smoothstep(.65,.94,dot(normals[m],n))*n;
+            }
+        }
+        float3 avg=moment/max(.001,total);
+        cov=cov/max(.001,total)-float3(avg.x*avg.x,avg.x*avg.z,avg.z*avg.z);
+        crossY=crossY/max(.001,total)-avg.xz*avg.y;
+        float2 t=float2(cov.x-cov.z,2.*cov.y);
+        float len=length(t),lambda=.5*(cov.x+cov.z+len);
+        float angle=.5*atan2(t.y,t.x+.0000001);
+        float2 axis=float2(cos(angle),sin(angle));
+        float3 tangent=normalize(float3(axis.x,dot(crossY,axis)/max(.08,lambda),axis.y));
+        float trust=wet*smoothstep(.65,2.1,total)*smoothstep(.65,.96,len/max(.01,lambda));
+        bits.x=finishCrest14(normals[0],gather[0],tangent,trust);
+        bits.y=finishCrest14(normals[1],gather[1],tangent,trust);
+        bits.z=finishCrest14(normals[2],gather[2],tangent,trust);
+    }
+    ScratchB14.Store3(SplitBytes14+i*12,bits);
+}
+[numthreads(128,1,1)]
+void CommitCrestFrame14(uint i:SV_DispatchThreadID){
+    if(i>=CrestCount14)return;
+    uint3 bits=ScratchB14.Load3(SplitBytes14+i*12);
+    int step;
+    int center=int(crestPoint14(Cuts.Load(Edges*24+i*64),step));
+    [unroll]for(int k=0;k<3;k++){
+        if((step!=0||k==1)&&bits[k]!=0xffffffffu)
+            Output.Store3(32*(center+(k-1)*step)+12,asuint(unpackCrest14(bits[k])));
+    }
+}

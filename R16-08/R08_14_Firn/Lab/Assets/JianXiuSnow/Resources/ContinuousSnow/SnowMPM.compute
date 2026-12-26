@@ -1,0 +1,1189 @@
+// MLS-MPM for a stratified, mobile snowpack. Metres, seconds, density-normalized
+// stress. Quadrature through depth over each 20 mm footprint.
+// The persistent inventory is published by the conservative face remap.
+#pragma kernel ResetCount
+#pragma kernel ClearMaterial
+#pragma kernel PlanLayers14
+#pragma multi_compile_local __ JX_SPARSE14
+#pragma kernel Seed
+#pragma kernel PrepareCount
+#pragma kernel ClearGrid
+#pragma kernel Scatter
+#pragma kernel AdvanceGrid
+#pragma kernel Gather
+#pragma kernel Finish
+#pragma kernel ResetAtlas14
+#pragma kernel RegisterAtlas14
+#pragma kernel ResetFlight14
+#pragma kernel SeedFlight14
+#pragma kernel Impact14
+#pragma kernel QueueLand14
+#pragma kernel Land14
+#pragma kernel ClearLand14
+#pragma kernel LaunchRoof14
+#pragma kernel LaunchTree14
+#pragma kernel TreeImpact14
+#pragma kernel CrossSurface14
+#pragma kernel LaunchCourt14
+#pragma kernel SeatCross14
+#pragma kernel ResetFragmentsDraw14
+#pragma kernel EmitFragments14
+
+
+// Request scratch is dead after the last bank pass. Use the same
+// 16-byte address units for momentum and a second band for keys.
+RWStructuredBuffer<int4> Grid;
+#pragma multi_compile_local __ JX_GRID_TAIL14
+#ifndef JX_GRID_TAIL14
+RWStructuredBuffer<uint> Live;
+#endif
+RWStructuredBuffer<uint> Totals;
+RWBuffer<uint> DispatchSize;
+RWStructuredBuffer<float4> Transport;
+StructuredBuffer<uint> Owners;
+StructuredBuffer<float2> Published;
+StructuredBuffer<uint> History;
+ByteAddressBuffer Bed;
+#include "BedAccess14.hlsl"
+uint Count,PointCount,HashMask,Strata;
+#include "MaterialState14.hlsl"
+// Requests are dead before Seed. Neither hashed grid clearing nor
+// particle scatter touches the tail. Landing may reuse it after Finish.
+#ifdef JX_GRID_TAIL14
+#define ACTIVE14(i) Grid[2u*(HashMask+1u)+(i)].w
+#else
+#define ACTIVE14(i) Live[i]
+#endif
+float2 WindMPM;
+static const float Dx=.064, Dt=.0125;
+static const float Fixed=1048576.;
+float3 pos(uint i){return bedSite14(i).xyz;}
+float3 floorNormal(Point14 p){return float3(p.c0.w,p.c1.w,p.c2.w);}
+float3 bounded(float3 v,float bound){
+    return v*min(1.,bound*rsqrt(max(1.e-16,dot(v,v))));
+}
+[numthreads(1,1,1)]
+void ResetCount(uint i:SV_DispatchThreadID){
+    // Accumulate faults across unsampled frames too.
+    Totals[5]+=Totals[1];Totals[6]+=Totals[2];
+    Totals[0]=0;Totals[1]=0;Totals[2]=0;Totals[3]=0;Totals[4]=0;Totals[7]=0;
+}
+
+float activeDepth14(float d,uint hist){
+    float settled=min(d,f16tof32(hist&65535u));
+    float dense=min(settled,f16tof32(hist>>16));
+    return max(0.,d-.0013-.12*settled-.62*dense);
+}
+uint layerCount14(float mobile){
+    return mobile<.0004?0u:min(Strata,(uint)ceil(mobile/(.94*Dx)));
+}
+#ifdef JX_SPARSE14
+RWStructuredBuffer<uint2> LayerBuild14;
+#endif
+// Reserve before changing any particle. Each owner keeps a read-only
+// history page until its replacement has been fully re-integrated.
+[numthreads(128,1,1)]
+void PlanLayers14(uint i:SV_DispatchThreadID){
+#ifdef JX_SPARSE14
+    if(i>=PointCount)return;
+    uint id=Owners[i];
+    uint layers=layerCount14(activeDepth14(Published[id].x,History[id]));
+    uint extra=max(layers,1u)-1u,start=0;
+    if(extra!=0u)InterlockedAdd(Totals[3],extra,start);
+    uint old=LayerBuild14[i].y;
+    LayerBuild14[i]=uint2(old,(start<<2)|extra);
+#endif
+}
+[numthreads(128,1,1)]
+void ClearMaterial(uint i:SV_DispatchThreadID){
+    if(i<PointCount){
+#ifdef JX_SPARSE14
+        LayerBuild14[i]=0;MaterialPoints[i]=(Slab14)0;
+#else
+        [loop]for(uint level=0;level<Strata;level++)MaterialPoints[i+level*PointCount]=(Slab14)0;
+#endif
+        Transport[i]=0.;
+    }
+}
+[numthreads(128,1,1)]
+void Seed(uint i:SV_DispatchThreadID){
+    if(i>=PointCount)return;
+    uint id=Owners[i];
+    float d=Published[id].x;
+    float mobile=activeDepth14(d,History[id]);
+    Transport[i]=0.;
+    // Bed, bonded fraction and immobile crust have no independent kinetic energy.
+    // The remaining column is integrated in full, even above 22 cm.
+    uint layers=layerCount14(mobile);
+#ifdef JX_SPARSE14
+    uint upper=LayerRead14[i].y&3u;
+    layers=upper>0u?1u+upper:min(1u,layers);
+#endif
+    if(layers==0){
+#ifdef JX_SPARSE14
+        MaterialPoints[i]=(Slab14)0;
+#else
+        [loop]for(uint inactive=0;inactive<Strata;inactive++)
+            MaterialPoints[i+inactive*PointCount]=(Slab14)0;
+#endif
+        return;
+    }
+    // Snapshot the incoming slabs before changing the quadrature. Otherwise
+    // deleting a layer would delete its history and its incoming momentum.
+    Point14 saved[4];
+    uint occupied=0;
+    [unroll]for(uint u=0;u<4;u++){
+#ifdef JX_SPARSE14
+        saved[u]=oldColumn14(i,u);
+#else
+        saved[u]=fetchPoint14(i+u*PointCount);
+#endif
+        if(saved[u].x.w>0.)occupied=u+1;
+    }
+    float thickness=mobile/layers;
+    float3 base=pos(id);
+    float3 bottom=base+float3(0,d-mobile,0);
+    // One-sided gradients at a solid discontinuity. Never infer a slope
+    // through an absent neighbour or through the floor of another storey.
+    float2 grad=0.,scale=0.;
+    [unroll]for(uint s=0;s<4;s++){
+        uint j=asuint(bedLinks14(id)[s]);
+        if(j>=Count||j==id)continue;
+        float3 diff=pos(j)-base;
+        if(abs(diff.y)>.20||dot(diff.xz,diff.xz)>.0017)continue;
+        float h=diff.y+Published[j].x-d;
+        float wet=smoothstep(.0,.012,min(d,Published[j].x));
+        float w=abs(diff.y)>.035?wet:1.;
+        grad+=diff.xz*clamp(h,-.038,.038)*w;
+        scale+=diff.xz*diff.xz*w;
+    }
+    grad/=max(scale,.0001);
+    float3 normal=normalize(float3(-grad.x,1.,-grad.y));
+    uint a;InterlockedAdd(Totals[0],layers,a);InterlockedAdd(Totals[7],1u);
+    [loop]for(uint level=0;level<layers;level++){
+        uint index=i+level*PointCount;
+        float3 centre=bottom+float3(0,(level+.5)*thickness,0);
+        Point14 p=(Point14)0;
+        float start=level*thickness;
+        float height=0.;
+        [loop]for(uint t=0;t<occupied;t++){
+            float z=height+saved[t].x.w;
+            float volume=max(0.,min(z,start+thickness)-max(height,start));
+            p=mixParcel14(p,saved[t],volume);
+            height=z;
+        }
+        // APIC material history follows the part of the old slab retained
+        // during re-quadrature. Newly deposited material starts unstressed.
+        float carry=min(1.,p.x.w/thickness);
+        // Interpolating a rotated material frame with identity destroys
+        // rank at 180 degrees. Mix stretches in the shared polar frame.
+        float3x3 F=UnitM;
+        if(carry>0.){
+            float3x3 old=elastic(p);
+            F=lerp(rotation14(old),old,carry);
+        }
+        float3x3 C=affine(p)*carry;
+        // Keep the within-cell part of an advected trajectory between
+        // weather publications. Matched faces transfer the crossing part.
+        float3 offset=(p.x.xyz-centre)*carry;
+        offset.xz=clamp(offset.xz,-.00995,.00995);
+        float h=clamp(-dot(offset.xz,normal.xz)/max(.4,normal.y),-.014,.014);
+        float packLimit=min(.28*thickness,.115*thickness*level);
+        offset.y=clamp(offset.y,max(-.018,h-packLimit),min(.018,h+.21*thickness));
+        p.x=float4(centre+offset,thickness);
+        p.v=float4(p.v.xyz*carry,lerp(1.,clamp(p.v.w,.65,1.12),carry));
+        p.c0=float4(C[0],normal.x);p.c1=float4(C[1],normal.y);p.c2=float4(C[2],normal.z);
+        p.f0=float4(F[0],p.x.x);p.f1=float4(F[1],p.x.y);p.f2=float4(F[2],p.x.z);
+        writeColumn14(index,p);
+        ACTIVE14(a+level)=index;
+    }
+#ifndef JX_SPARSE14
+    [loop]for(uint retired=layers;retired<Strata;retired++)MaterialPoints[i+retired*PointCount]=(Slab14)0;
+#endif
+}
+[numthreads(1,1,1)]
+void PrepareCount(uint i:SV_DispatchThreadID){
+#ifdef JX_SPARSE14
+    Totals[3]=0; // now available again for the motion counter
+#endif
+    DispatchSize[0]=max(1u,(Totals[0]+127u)/128u);DispatchSize[1]=1;DispatchSize[2]=1;
+}
+[numthreads(128,1,1)]
+void ClearGrid(uint i:SV_DispatchThreadID){
+    if(i<=HashMask){Grid[i]=0;Grid[i+HashMask+1u]=0;}
+}
+// Quantized momenta allow deterministic additive transfer on SM5.
+// Coordinates are exact signed 10-bit indices around the building origin.
+uint address(int3 a,bool create,bool airborne){
+    // A forest grid uses 512 tiles. Keys equal modulo 1024 cannot
+    // collide across tiles: 64 triangular probes travel at most 2016.
+    int bound=PointCount==0u?4096:512;
+    if(any(a< -bound)||any(a>=bound))return 0xffffffffu;
+    uint3 full=uint3(a+bound),u=full&1023u;
+    uint3 hi=full>>10;
+    uint tile=hi.x+8u*hi.y+64u*hi.z;
+    uint k=u.x+(u.y<<10)+(u.z<<20);
+    k=airborne?(k|0x40000000u):(k+1u);
+    uint h=(k^(k>>16))*0x7feb352du;
+    h=(h^(h>>15))*0x846ca68bu;
+    h=((h^(h>>16))+tile*2048u)&HashMask;
+    [loop]for(uint s=0;s<64;s++){
+        int prev;
+        if(create)InterlockedCompareExchange(Grid[h+HashMask+1u].x,0,int(k),prev);
+        else prev=Grid[h+HashMask+1u].x;
+        if(prev==int(k)||create&&prev==0)return h;
+        if(prev==0)break;
+        h=(h+s+1u)&HashMask;
+    }
+    return 0xffffffffu;
+}
+void weights(float3 x,out int3 first,out float3 w[3]){
+    first=int3(floor(x/Dx-.5));
+    float3 r=x/Dx-first;
+    w[0]=.5*(1.5-r)*(1.5-r);w[1]=.75-(r-1.)*(r-1.);w[2]=.5*(r-.5)*(r-.5);
+}
+
+[numthreads(128,1,1)]
+void Scatter(uint a:SV_DispatchThreadID){
+    if(a>=Totals[0])return;
+    uint id=ACTIVE14(a);Point14 p=readColumn14(id);
+    bool air=id>=4u*PointCount;
+    if(p.x.w<=0.)return;
+    if(air){if(Fragments14[id-4u*PointCount].contact.x!=0u)return;}
+    float3x3 F=elastic(p);
+    // Polar rotation by Newton iteration on the already projected Fe.
+    float3x3 R=rotation14(F);
+    float J=determinant(F);
+    float hard=exp(clamp(6.*(1.-p.v.w),-.5,1.1));
+    float3x3 tau=hard*(1.12*mul(F-R,transpose(F))+.56*(J-1.)*J*UnitM);
+    float3x3 B=affine(p)-4.*Dt/(Dx*Dx)*tau;
+    int3 first;float3 w[3];weights(p.x.xyz,first,w);
+    [loop]for(int z=0;z<3;z++)[loop]for(int y=0;y<3;y++)[loop]for(int x=0;x<3;x++){
+        int3 q=first+int3(x,y,z);
+        float mass=p.x.w*w[x].x*w[y].y*w[z].z;
+        int m=int(round(mass*Fixed));if(m==0)continue;
+        uint key=address(q,true,air);
+        if(key==0xffffffffu){InterlockedAdd(Totals[1],1);continue;}
+        float3 v=p.v.xyz+mul(B,float3(q)*Dx-p.x.xyz);
+        int3 mv=int3(round(m*bounded(v,3.)));
+        InterlockedAdd(Grid[key].x,m);
+        InterlockedAdd(Grid[key].y,mv.x);
+        InterlockedAdd(Grid[key].z,mv.y);
+        InterlockedAdd(Grid[key].w,mv.z);
+    }
+}
+[numthreads(128,1,1)]
+void AdvanceGrid(uint i:SV_DispatchThreadID){
+    if(i>HashMask)return;
+    int m=Grid[i].x;if(m==0)return;
+    float3 v=float3(Grid[i].y,Grid[i].z,Grid[i].w)/float(m);
+    v+=Dt*(float3(.025*WindMPM.x,-9.81,.025*WindMPM.y)-1.4*v);
+    bool air=(asuint(Grid[i+HashMask+1u].x)&0x40000000u)!=0;
+    v=bounded(v,air?3.:1.25);
+    Grid[i].y=asint(v.x);Grid[i].z=asint(v.y);Grid[i].w=asint(v.z);
+}
+// One-sided Jacobi SVD. Rotate columns of the trial deformation and
+// right singular basis together. Project principal stretches, then move
+// the rejected determinant into the plastic volume.
+void orthogonalize14(inout float3 a,inout float3 b,inout float3 u,inout float3 v){
+    float ab=dot(a,b);
+    if(abs(ab)<1.e-7)return;
+    float t=.5*(dot(b,b)-dot(a,a))/ab;
+    float z=(t>=0.?1.:-1.)/(abs(t)+sqrt(1.+t*t));
+    float c=rsqrt(1.+z*z),s=z*c;
+    float3 f=a,g=u;
+    a=c*f-s*b;b=s*f+c*b;
+    u=c*g-s*v;v=s*g+c*v;
+}
+float3x3 outer14(float3 a,float3 b){return float3x3(a.x*b,a.y*b,a.z*b);}
+float3x3 project14(float3x3 trial,inout float plastic){
+    float3x3 cols=transpose(trial);
+    float3 a=cols[0],b=cols[1],c=cols[2],u=UnitM[0],v=UnitM[1],w=UnitM[2];
+    [loop]for(int sweep=0;sweep<3;sweep++){
+        orthogonalize14(a,b,u,v);orthogonalize14(a,c,u,w);orthogonalize14(b,c,v,w);
+    }
+    float3 sigma=max(.1,float3(length(a),length(b),length(c)));
+    float3 scale=clamp(sigma,.975,1.0075)/sigma;
+    plastic=clamp(plastic/(scale.x*scale.y*scale.z),.65,1.12);
+    return outer14(a*scale.x,u)+outer14(b*scale.y,v)+outer14(c*scale.z,w);
+}
+[numthreads(128,1,1)]
+void Gather(uint a:SV_DispatchThreadID){
+    if(a>=Totals[0])return;
+    uint id=ACTIVE14(a);Point14 p=readColumn14(id);
+    bool air=id>=4u*PointCount;
+    if(p.x.w<=0.)return;
+    if(air){if(Fragments14[id-4u*PointCount].contact.x!=0u)return;}
+    int3 first;float3 w[3];weights(p.x.xyz,first,w);
+    float3 v=0.;float3x3 C=(float3x3)0;float support=0.;
+    [loop]for(int z=0;z<3;z++)[loop]for(int y=0;y<3;y++)[loop]for(int x=0;x<3;x++){
+        int3 q=first+int3(x,y,z);
+        float mass=p.x.w*w[x].x*w[y].y*w[z].z;
+        if(round(mass*Fixed)==0.)continue;
+        uint key=address(q,false,air);
+        if(key==0xffffffffu)continue;
+        if(Grid[key].x<=0)continue;
+        float3 value=asfloat(int3(Grid[key].y,Grid[key].z,Grid[key].w));
+        float amount=w[x].x*w[y].y*w[z].z;
+        support+=amount;v+=amount*value;
+        C+=amount*outer14(value,float3(q)*Dx-p.x.xyz);
+    }
+    v/=max(.001,support);C*=4./(Dx*Dx*max(.001,support));
+    // Bound the deformation increment for an explicit fixed substep.
+    float norm2=dot(C[0],C[0])+dot(C[1],C[1])+dot(C[2],C[2]);
+    C*=min(1.,.34/Dt*rsqrt(max(1.e-10,norm2)));
+    float3 n=normalize(floorNormal(p));
+    float3 delta=p.x.xyz-startAt(p);
+    // The base sticks to the snow/solid interface. Upper strata support
+    // shear and finite compaction until the plastic packing limit.
+    uint level=id/max(1u,PointCount);
+    float poreSpace=min(.28*p.x.w,.115*p.x.w*level)*n.y;
+    float vn=dot(v,n),clearance=max(0.,dot(delta,n)+poreSpace);
+    if(!air && vn<0. && clearance+Dt*vn<=0.){
+        float3 tangent=v-vn*n;
+        float impulse=-vn-clearance/Dt;
+        float mu=lerp(level==0?.48:.31,.82,saturate((1.-p.v.w)*3.));
+        v=tangent*max(0.,1.-mu*impulse/max(.000001,length(tangent)))-n*(clearance/Dt);
+    }
+    if(air && support<.05)v=bounded(p.v.xyz+Dt*float3(.025*WindMPM.x,-9.81,.025*WindMPM.y),3.);
+    p.x.xyz+=Dt*v;
+    float plastic=p.v.w;
+    float3x3 F=project14(mul(UnitM+Dt*C,elastic(p)),plastic);
+    if(!(determinant(F)>.85 && determinant(F)<1.15 && dot(v,v)<(air?9.1:2.))){
+        InterlockedAdd(Totals[2],1);p.x.xyz=startAt(p);
+        F=UnitM;C=(float3x3)0;v=0.;plastic=1.;
+    }
+    p.v=float4(v,plastic);
+    p.c0.xyz=C[0];p.c1.xyz=C[1];p.c2.xyz=C[2];
+    p.f0.xyz=F[0];p.f1.xyz=F[1];p.f2.xyz=F[2];
+    writeColumn14(id,p);
+}
+[numthreads(128,1,1)]
+void Finish(uint a:SV_DispatchThreadID){
+    if(a>=Totals[0])return;
+    uint i=ACTIVE14(a);if(i>=4u*PointCount)return;Point14 p=readColumn14(i);
+    if(abs(p.v.w-1.)>.0001)InterlockedAdd(Totals[4],1);
+    if(dot(p.x.xyz-startAt(p),p.x.xyz-startAt(p))>1.e-8)InterlockedAdd(Totals[3],1);
+    // One writer per footprint. Depth-integrated swept volume shares
+    // the same receiver limits as the fixed step weather transport.
+    if(i>=PointCount||Totals[1]!=0||Totals[2]!=0)return;
+    float4 swept=0.;
+    [loop]for(uint level=0;level<Strata;level++){
+        Point14 slab=readColumn14(i+level*PointCount);
+        if(slab.x.w<=0.)break;
+        swept+=float4(bounded(slab.x.xyz-startAt(slab),.02),1.)*slab.x.w;
+    }
+    Transport[i]=float4(swept.xyz/max(.000001,swept.w),swept.w);
+}
+
+// The graph's free outlets are all in the surveyed terrace/stair band.
+// Select the highest exposed station under the gallery ceiling per 2cm
+// cell. Never collide with the coincident backing underneath the paving.
+RWStructuredBuffer<uint> Support14;
+uint FragmentCount14;
+// The atlas follows the low terrace lookup in the same allocation.
+// A 23-bit offset plus 9-bit count addresses all receivers in a column.
+// Multiple roof storeys can share one xz cell. A lower trajectory passes
+// under an overhang and can hit a different shelf on the same substep.
+uint SpanBins14,SpanClock14;
+ByteAddressBuffer HallRole14;
+// Each two-bit receiver is either unrelated, part of the continuous roof,
+// or both a measured roof and a release lip. Height alone cannot tell.
+uint roofOwner14(uint id){return (HallRole14.Load(4u*(id>>4))>>((id&15u)*2u))&3u;}
+static const uint SpanHead14=1048576u,SpanData14=1048576u+1536u*1536u;
+uint stack14(int2 cell,float enterY,float radius,float dy,out float height,out bool underside){
+    cell+=768;
+    height=-1.e6;underside=false;
+    if(any(cell<0)||any(cell>=1536))return 0;
+    uint row=Support14[SpanHead14+uint(cell.x)+1536u*uint(cell.y)];
+    uint best=0;
+    float ceiling=1.e6;
+    uint cap=0;
+    [loop]for(uint s=0;s<(row>>23);s++){
+        uint record=Support14[SpanData14+(row&8388607u)+s];
+        uint i=record&8388607u;
+        uint mm=record>>23;
+        float bedY=pos(i).y;
+        // Upper receivers are finite sheets. Never extrude a roof down
+        // through a shaft. Low masonry and the grade are closed below.
+        // A matching top and bottom in one real mesh take precedence.
+        // Unpaired, open artwork retains a bounded collision shell.
+        float thickness=mm>0u?.001*mm:.034;
+        float base=bedY>1.54?bedY-thickness-radius:-1.e6;
+        if(enterY<base){
+            if(base<ceiling){cap=i+1;ceiling=base;}
+            continue;
+        }
+        float top=bedY+Published[i].x+radius;
+        if(top>height || (top==height&&i+1<best)){best=i+1;height=top;}
+    }
+    if(dy>0. && cap!=0 && enterY>=height-.00005){
+        height=ceiling;underside=true;return cap;
+    }
+    return best;
+}
+
+uint footKey14(int2 cell){
+    cell+=512;
+    if(any(cell<0)||any(cell>=1024))return 0xffffffffu;
+    return uint(cell.x)+1024u*uint(cell.y);
+}
+uint receiver14(int2 cell){
+    uint key=footKey14(cell);
+    if(key==0xffffffffu)return 0u;
+    return Support14[key]&0x7fffffu;
+}
+[numthreads(128,1,1)]
+void ResetAtlas14(uint i:SV_DispatchThreadID){
+    if(i<1048576u)Support14[i]=0u;
+}
+[numthreads(128,1,1)]
+void RegisterAtlas14(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    float3 x=pos(i);
+    if(x.y<-.01 || x.y>1.54)return;
+    uint key=footKey14(int2(floor(50.*x.xz)));
+    if(key!=0xffffffffu)
+        InterlockedMax(Support14[key],(uint(round(320.*max(0.,x.y)))<<23)|(i+1u));
+}
+[numthreads(128,1,1)]
+void ResetFlight14(uint i:SV_DispatchThreadID){
+    if(i>=FragmentCount14)return;
+    Fragments14[i]=(Fragment14)0;
+    MaterialPoints[FLIGHT_START14+i]=(Slab14)0;
+}
+[numthreads(128,1,1)]
+void SeedFlight14(uint k:SV_DispatchThreadID){
+    uint slot=k*2u;
+    if(slot>=FragmentCount14)return;
+    uint base=FLIGHT_START14+slot;
+    if(MaterialPoints[base].x.w<=0.&&MaterialPoints[base+1].x.w<=0.)return;
+    // Include the second quadrature point before fracture. It may
+    // become active between two substeps without rerunning Seed.
+    uint first;InterlockedAdd(Totals[0],2u,first);
+    uint logical=4u*PointCount+slot;
+    ACTIVE14(first)=logical;ACTIVE14(first+1)=logical+1;
+}
+// Continuous traversal of the swept trajectory against the finite
+// vertical faces and tops of occupied columns. A segment can enter
+// and leave a cell without an endpoint in it. Test each interval.
+uint swept14(float3 start,float3 stop,float radius,out float t,out float3 normal,out float top){
+    float3 ray=stop-start;
+    int2 cell=int2(floor(start.xz*50.));
+    int2 stepDir=int2(sign(ray.xz));
+    float2 rate=.02/max(abs(ray.xz),1.e-10);
+    float2 extent=(float2(cell)+step(0.,ray.xz))*.02;
+    float2 next=abs(extent-start.xz)/max(abs(ray.xz),1.e-10);
+    if(stepDir.x==0)next.x=2.;
+    if(stepDir.y==0)next.y=2.;
+    float enter=0.;
+    float3 side=0.;
+    uint last=0;
+    t=1.;normal=float3(0,1,0);top=0.;
+    [loop]for(uint s=0;s<10;s++){
+        float leave=min(1.,min(next.x,next.y));
+        float y;bool ceiling;
+        float begin=start.y+enter*ray.y;
+        uint id=stack14(cell,begin,radius,ray.y,y,ceiling);
+        if(ceiling){
+            if(start.y+ray.y*leave>=y){
+                normal=float3(0,-1,0);top=y;t=clamp((y-start.y)/ray.y,enter,leave);return id;
+            }
+            id=0;
+        }
+        if(id==0u){
+            // Closed boundary at an unmapped shaft or survey edge.
+            if(last!=0u && any(abs(cell)>=int2(757,682))){normal=side;t=enter;return last;}
+        }else{
+            // Select the highest reachable surface, including its current stock.
+            if(enter>0. && begin<y-.00005){
+                t=enter;normal=side;top=y;return id;
+            }
+            if(ray.y<0. && start.y+ray.y*leave<=y){
+                top=y;t=clamp((y-start.y)/ray.y,enter,leave);return id;
+            }
+            last=id;
+        }
+        if(leave>=1.)break;
+        enter=leave;
+        if(next.x<next.y){cell.x+=stepDir.x;next.x+=rate.x;side=float3(-stepDir.x,0,0);}
+        else{cell.y+=stepDir.y;next.y+=rate.y;side=float3(0,0,-stepDir.y);}
+    }
+    return 0u;
+}
+[numthreads(128,1,1)]
+void Impact14(uint k:SV_DispatchThreadID){
+    uint first=2*k;
+    if(first>=FragmentCount14)return;
+    uint base=FLIGHT_START14+first;
+    // A single lane owns both daughters. Visit the spare first so a
+    // new fragment starts at impact time, never a substep early.
+    [loop]for(int part=1;part>=0;--part){
+        uint index=first+part;
+        if(MaterialPoints[base+part].x.w<=0.)continue;
+        Fragment14 record=Fragments14[index];
+        if(record.contact.x!=0u)continue;
+        Point14 p=fetchPoint14(base+part);
+        float3 a=startAt(p),b=p.x.xyz;
+        float r=pow(abs(.0004*p.x.w*.23873241),1./3.);
+        record.contact.z=(record.contact.z&0xffff0000u)|min(65535u,(record.contact.z&65535u)+1u);
+        float t,top;float3 n;
+        uint hit=swept14(a,b,r,t,n,top);
+        if(hit!=0u){
+            float3 q=lerp(a,b,t)+.00013*n;
+            if(n.y>.5)q.y=max(q.y,top+.00013);
+            float speed=max(0.,-dot(n,p.v.xyz));
+            float3 tangent=p.v.xyz+n*speed;
+            float hard=saturate((1.-p.v.w)*3.);
+            float friction=.41+.28*hard;
+            float3 slip=tangent*max(0.,1.-friction*speed/max(.0001,length(tangent)));
+            float restitution=lerp(.24,.09,hard);
+            float3 bounce=slip+restitution*speed*n;
+            // Count distinct impacts, not resting pressure in each substep.
+            record.ledger.z=speed;
+            if((record.contact.z&262144u)==0 || speed>.5){
+                record.stats.x++;
+                if((record.contact.z&65536u)!=0)record.stats.z++;
+            }
+            record.contact.z|=327680u;
+            p.v.w=max(.65,p.v.w*exp(-.037*speed));
+            // Consume the unspent tangential displacement too. A
+            // grazing impact must not freeze the fragment at t=0.
+            float3 goal=q+(1.-t)*Dt*bounce;
+            float t2,y2;float3 n2;
+            uint h2=swept14(q,goal,r,t2,n2,y2);
+            if(h2!=0u){
+                goal=lerp(q,goal,t2)+n2*.00013;
+                bounce-=min(0.,dot(bounce,n2))*n2;
+            }
+            p.x.xyz=goal;p.v.xyz=bounce;
+            p.c0.xyz*=.23;p.c1.xyz*=.23;p.c2.xyz*=.23;
+            float3x3 F=elastic(p);
+            float strain=length(mul(transpose(F),mul(F,n))-n);
+            float energy=.5*speed*speed*(1.-restitution*restitution);
+            float strength=lerp(.61,1.64,hard)/(1.+strain*6.);
+            bool split=part==0 && energy>strength && p.x.w>.00012 && MaterialPoints[base+1].x.w==0. && (record.contact.z&131072u)==0;
+            if(split){
+                // Spend a bounded part of the dissipated impulse.
+                // Kicks cancel exactly in the centre-of-mass frame.
+                float share=.25+.18*saturate((energy-strength)*.44);
+                float3 axis=normalize(cross(n,abs(n.y)>.5?float3(.67,0,.74):float3(0,1,0)));
+                float3 kick=axis*min(1.1,sqrt(.26*(energy-strength)));
+                Point14 child=p;
+                child.x.w=p.x.w*share;p.x.w-=child.x.w;
+                child.v.xyz+=kick*(1.-share);p.v.xyz-=kick*share;
+                child.f0.w=goal.x;child.f1.w=goal.y;child.f2.w=goal.z;
+                record.stats.y++;record.contact.z|=131072u;
+                Fragment14 f=Fragments14[first+1];
+                f.contact=record.contact;f.ledger.w=child.x.w;
+                Fragments14[first+1]=f;
+                storePoint14(base+1,child);
+            }else if(n.y>.5 && (dot(bounce,bounce)<.087 || (record.contact.z&65535u)>56u)){
+                record.contact.x=hit;p.x.xyz=q;p.v.xyz=0.;
+            }
+        }else record.contact.z&=~262144u;
+        p.f0.w=p.x.x;p.f1.w=p.x.y;p.f2.w=p.x.z;
+        record.ledger.w=p.x.w;
+        storePoint14(base+part,p);Fragments14[index]=record;
+    }
+}
+RWStructuredBuffer<float2> LandingStock14;
+RWStructuredBuffer<uint> LandingAge14;
+RWStructuredBuffer<float4> LandingTrace14;
+uint TraceLand14;
+// Only free lips backed by a measured neighbouring site can detach.
+// One active pair per patch. Exhausted capacity leaves its stock in place.
+// This operator acts on the remaining inventory *after* weather erosion.
+[numthreads(128,1,1)]
+void LaunchRoof14(uint bin:SV_DispatchThreadID){
+    if(bin>=SpanBins14)return;
+    uint first=FragmentCount14-2u*SpanBins14+bin*2u;
+    uint base=FLIGHT_START14+first;
+    if(MaterialPoints[base].x.w>0. || MaterialPoints[base+1].x.w>0.)return;
+    uint header=SpanData14+Count+2*bin;
+    uint start=Support14[header], count=Support14[header+1];
+    uint entry=SpanData14+Count+2*SpanBins14+3*(start+(SpanClock14+bin*173u)%count);
+    uint id=Support14[entry],k=Support14[entry+1],hint=Support14[entry+2];
+    float2 axis=k==0?float2(1,0):k==1?float2(-1,0):k==2?float2(0,1):float2(0,-1);
+    float3 seat=pos(id);
+    float2 stock=LandingStock14[id];
+    uint hist=LandingAge14[id];
+    float hard=min(stock.x,f16tof32(hist>>16));
+    float bonded=max(hard,.55*min(stock.x,f16tof32(hist&65535u)));
+    float shear=saturate(dot(WindMPM,axis)*.084);
+    float free=stock.x-bonded-.0114-.005*(1.-shear);
+    float q=min(.007,.16*free);
+    if(q<.00075)return;
+    float radius=pow(abs(q*.0004*.23873241),1./3.);
+    float3 launch=seat+float3(axis.x*.012,stock.x+radius,axis.y*.012);
+    Point14 p=(Point14)0;
+    p.x=float4(launch,q);
+    p.v=float4(axis.x*(.24+.32*shear),-.085,axis.y*(.24+.32*shear),1.);
+    p.c1.w=1.;p.f0.x=p.f1.y=p.f2.z=1.;
+    p.f0.w=launch.x;p.f1.w=launch.y;p.f2.w=launch.z;
+    storePoint14(base,p);
+    Fragment14 f=Fragments14[first];
+    // Preserve the launch class through rebounds and daughter splits.
+    // The slot pair can serve a different outlet on the very next release.
+    f.contact=uint4(0,0,roofOwner14(id)==2u?524288u:0u,hint+1);
+    f.ledger.x+=q;f.ledger.w=q;
+    Fragments14[first]=f;
+    stock.x-=q;LandingStock14[id]=stock;
+    float old=min(stock.x,f16tof32(hist&65535u));
+    LandingAge14[id]=f32tof16(old)|(f32tof16(min(old,hard))<<16);
+    if(TraceLand14)LandingTrace14[id]-=float4(0,0,q,q)*.0004;
+}
+// The shared request array has at least one int4 for every physical site.
+// Each simultaneous arrival on a different storey owns a different list.
+[numthreads(128,1,1)]
+void ClearLand14(uint i:SV_DispatchThreadID){
+    if(i>=FragmentCount14)return;
+    uint id=Fragments14[i].contact.x;
+    if(id){int ignored;InterlockedExchange(Grid[id-1].x,0,ignored);}
+}
+// Reuse grid storage after G2P. A linked list per physical receiver
+// gives a single writer even if many fragments arrive together.
+[numthreads(128,1,1)]
+void QueueLand14(uint i:SV_DispatchThreadID){
+    if(i>=FragmentCount14)return;
+    uint id=Fragments14[i].contact.x;
+    if(!id)return;
+    uint key=id-1u;
+    int prior;InterlockedExchange(Grid[key].x,int(i+1u),prior);
+    Fragments14[i].contact.y=uint(prior);
+}
+// Atomic push order is not a physical tie breaker. Within a receiver
+// process simultaneous arrivals by permanent slot ID, independent of
+// the order of the dispatch. The caller retains its ORIGINAL head for
+// ownership. Only contact.y is scratch. No additional UAV or allocation.
+uint orderedArrivals14(uint head){
+    if(head==0u || Fragments14[head-1u].contact.y==0u)return head;
+    // Iterative bottom-up merge. Lists with one arrival skip this path.
+    [loop]for(uint width=1u;width<FragmentCount14;width*=2u){
+        uint src=head,tail=0u,merged=0u,runs=0u;
+        [loop]while(src!=0u){
+            runs++;
+            uint a=src,b=src,na=0u,nb=width;
+            [loop]while(b!=0u && na<width){
+                b=Fragments14[b-1u].contact.y;
+                na++;
+            }
+            [loop]while(na>0u || (nb>0u && b!=0u)){
+                uint pick;
+                if(na>0u && (nb==0u || b==0u || a<b)){
+                    pick=a;a=Fragments14[a-1u].contact.y;na--;
+                }else{
+                    pick=b;b=Fragments14[b-1u].contact.y;nb--;
+                }
+                if(tail==0u)merged=pick;
+                else Fragments14[tail-1u].contact.y=pick;
+                tail=pick;
+            }
+            src=b;
+        }
+        Fragments14[tail-1u].contact.y=0u;
+        head=merged;
+        if(runs<=1u)break;
+    }
+    return head;
+}
+[numthreads(128,1,1)]
+void Land14(uint key:SV_DispatchThreadID){
+    if(key>=FragmentCount14)return;
+    uint pending=Fragments14[key].contact.x;
+    if(!pending)return;
+    uint receiver=pending-1;
+    uint cur=Grid[receiver].x;
+    if(cur!=key+1u)return;
+    cur=orderedArrivals14(cur);
+    float2 inventory=LandingStock14[receiver];
+    float capacity=asfloat(bedClearance14(receiver));
+    float accepted=0.,packed=0.;
+    [loop]while(cur){
+        uint i=cur-1;Fragment14 f=Fragments14[i];
+        uint id=FLIGHT_START14+i;
+        Point14 p=fetchPoint14(id);
+        float take=min(p.x.w,max(0.,capacity-inventory.x-accepted));
+        if(take>0.){
+            accepted+=take;packed+=take*saturate(1.-p.v.w);
+            f.ledger.y+=take;
+            if(f.contact.w!=receiver+1u)f.stats.w++;
+            // Preserve a measured landing witness between exports. During
+            // free flight z holds impact speed, on acceptance -(1+bed Y).
+            f.ledger.z=-(1.+pos(receiver).y);
+            p.x.w-=take;
+        }
+        // A full receiver cannot silently delete an impact. Keep the
+        // unplaced fraction as a load for the next weather update.
+        f.ledger.w=p.x.w;cur=f.contact.y;f.contact.xy=0;
+        if(p.x.w>0.)p.v.y=.08;
+        storePoint14(id,p);Fragments14[i]=f;
+    }
+    if(accepted>0.){
+        uint history=LandingAge14[receiver];
+        float age=min(inventory.x+accepted,f16tof32(history&65535u)+packed);
+        float hard=min(age,f16tof32(history>>16)+.45*packed);
+        LandingAge14[receiver]=f32tof16(age)|(f32tof16(hard)<<16);
+        LandingStock14[receiver]=float2(inventory.x+accepted,inventory.y);
+        if(TraceLand14)LandingTrace14[receiver]+=float4(0,0,accepted,accepted)*.0004;
+    }
+}
+
+// Texture coordinates of the powder material are world based. Reconstruct
+// a small rounded clump from its elastic frame and actual loose volume.
+// The index count is compacted on the device, with space for every slot.
+static const float a14=.5257311121,b14=.8506508084;
+static const float3 hull14[12]={
+    float3(-a14,b14,0),float3(a14,b14,0),float3(-a14,-b14,0),float3(a14,-b14,0),
+    float3(0,-a14,b14),float3(0,a14,b14),float3(0,-a14,-b14),float3(0,a14,-b14),
+    float3(b14,0,-a14),float3(b14,0,a14),float3(-b14,0,-a14),float3(-b14,0,a14)};
+RWByteAddressBuffer FlakeVertices14;
+RWBuffer<uint> FlakeArgs14;
+[numthreads(1,1,1)]
+void ResetFragmentsDraw14(uint i:SV_DispatchThreadID){
+    FlakeArgs14[0]=0;FlakeArgs14[1]=1;FlakeArgs14[2]=0;FlakeArgs14[3]=0;FlakeArgs14[4]=0;
+}
+[numthreads(128,1,1)]
+void EmitFragments14(uint i:SV_DispatchThreadID){
+    if(i>=FragmentCount14)return;
+    uint id=FLIGHT_START14+i;
+    if(MaterialPoints[id].x.w<=0.)return;
+    Point14 p=fetchPoint14(id);
+    // A fresh parcel on the lip or a resting transfer remains in the
+    // budget. Only separated free surfaces need their own silhouette.
+    uint flags=Fragments14[i].contact.z;
+    if((flags&65535u)==0u||(flags&262144u)!=0u)return;
+    uint index;InterlockedAdd(FlakeArgs14[0],60u,index);
+    uint start=index/5u;
+    float3x3 F=elastic(p);
+    float phi=(i*268582165u&1023u)*.006135923;
+    float sn,cs;sincos(phi,sn,cs);
+    float3x3 frame=mul(F,float3x3(cs,0,sn,0,1,0,-sn,0,cs));
+    // Circumradius one icosahedron has volume 2.53615. Shape has det=1.
+    float size=pow(abs(.0004*p.x.w*p.v.w/(2.53615*max(.85,determinant(F)))),1./3.);
+    float3 shape=float3(1.13+.12*sn,.84+.1*cs,1.);
+    shape.z=rcp(shape.x*shape.y);
+    [unroll]for(uint j=0;j<12;j++){
+        float3 v=hull14[j];
+        float3 w=mul(frame,v*shape);
+        float3 normal=normalize(mul(frame,v/shape));
+        uint3 code=uint3(int3(round(127.*normal)))&255u;
+        uint address=20u*(start+j);
+        FlakeVertices14.Store3(address,asuint(p.x.xyz+w*size));
+        FlakeVertices14.Store(address+12,code.x|(code.y<<8)|(code.z<<16));
+        // Convex free bank, full optical chord through the particle.
+        FlakeVertices14.Store(address+16,f32tof16(1.75)|(f32tof16(2.*size)<<16));
+    }
+}
+
+// Cohesive canopy packets use the same material-point solver, in their own
+// dispatch sequence between building steps. All transfers use 1e-9 m3 quanta.
+StructuredBuffer<float3> TwigRest14;
+StructuredBuffer<float4> TwigLoad14;
+StructuredBuffer<float> TwigArea14;
+StructuredBuffer<uint> TwigIndex14;
+StructuredBuffer<float2> GroveBed14;
+StructuredBuffer<float> GroveAxis14,GroveStock14;
+RWStructuredBuffer<float4> GrovePackets14;
+RWStructuredBuffer<uint> GroveHits14;
+RWStructuredBuffer<uint4> TwigIntake14;
+uint GroveN14,PacketOffset14,GroveBranches14;
+[numthreads(128,1,1)]
+void LaunchTree14(uint bin:SV_DispatchThreadID){
+    uint i=bin*2u;
+    if(i>=FragmentCount14 || MaterialPoints[i].x.w>0. || MaterialPoints[i+1].x.w>0.)return;
+    uint owner=5*bin;
+    uint src=0;float4 p=0;
+    [unroll]for(uint j=0;j<5;j++){
+        uint b=owner+j;
+        if(b>=GroveBranches14)break;
+        uint key=PacketOffset14+2*b;
+        float4 a=GrovePackets14[key];
+        if(a.w>p.w){src=key;p=a;}
+    }
+    if(p.w<.0000014)return;
+    uint total=uint(round(p.w*1.e9)),q=min(total,36000u);
+    GrovePackets14[src].w=(total-q)*1.e-9;
+    Point14 a=(Point14)0;
+    a.x=float4(p.xyz,q*.0000025);
+    a.v=float4(.085*WindMPM.x,-.14,.085*WindMPM.y,1.);
+    a.f0.x=a.f1.y=a.f2.z=a.c1.w=1.;
+    a.f0.w=p.x;a.f1.w=p.y;a.f2.w=p.z;
+    storePoint14(i,a);
+    Fragment14 f=Fragments14[i];
+    f.contact=uint4(0,0,0,(src-PacketOffset14)/2+1);
+    f.ledger.x+=q*1.e-9;
+    Fragments14[i]=f;
+}
+
+// In reach of a gallery, one branch-averaged point would release most
+// outer snow beside the trunk. Extract the individual, flexed needle pad
+// before the distant forest aggregates its packets. Each pad owns eight
+// pair slots. Outstanding quantized release stays at that pad until free.
+RWStructuredBuffer<uint2> CourtPads14;
+static const uint PacketLimit14=96000u;
+RWStructuredBuffer<float4> CourtEject14;
+uint CourtCount14,CourtFirst14;
+[numthreads(64,1,1)]
+void LaunchCourt14(uint bin:SV_DispatchThreadID){
+    if(bin>=CourtCount14)return;
+    uint2 entry=CourtPads14[bin];
+    uint pad=entry.x;
+    float4 release=CourtEject14[pad];
+    CourtEject14[pad].w=0.;
+    uint amount=entry.y+uint(round(max(0.,release.w)*1.e9));
+    if(amount<entry.y){InterlockedAdd(Totals[6],1);return;}
+    [loop]for(uint lane=0u;amount>0u && lane<8u;lane++){
+        uint i=CourtFirst14+bin*16u+2u*lane;
+        if(MaterialPoints[i].x.w>0. || MaterialPoints[i+1].x.w>0.)continue;
+        uint q=min(PacketLimit14,amount);
+        // Keep the release on its own pad and distribute multiple pieces
+        // over the bent branch width to avoid coincident parent particles.
+        float3 spread=TwigRest14[5*pad+3]-TwigRest14[5*pad+1];
+        float f=lane==0u?0.:(frac(lane*.618034+pad*.41421)-.5)*.51;
+        float3 start=release.xyz+f*spread;
+        Point14 a=(Point14)0;
+        a.x=float4(start,q*.0000025);
+        a.v=float4(.085*WindMPM.x,-.14,.085*WindMPM.y,1.);
+        a.f0.x=a.f1.y=a.f2.z=a.c1.w=1.;
+        a.f0.w=start.x;a.f1.w=start.y;a.f2.w=start.z;
+        storePoint14(i,a);
+        Fragment14 record=Fragments14[i];
+        record.contact=uint4(0,0,0,pad/3u+1u);
+        record.ledger.x+=q*1.e-9;
+        Fragments14[i]=record;
+        amount-=q;
+    }
+    CourtPads14[bin].y=amount;
+    // Reserve only empty parent/daughter pairs for the next physical
+    // release. Retained snow still bends branches and is visible in Storage.
+    uint free=0u;
+    [unroll]for(uint j=0u;j<8u;j++){
+        uint i=CourtFirst14+bin*16u+2u*j;
+        if(MaterialPoints[i].x.w<=0. && MaterialPoints[i+1].x.w<=0.)free+=PacketLimit14;
+    }
+    TwigIntake14[pad].w=0x80000000u|(free>amount?free-amount:0u);
+}
+// Segment against the loaded, tapered bough in its own local frame.
+// The spatial list includes neighbouring trees, with a radius halo.
+// Branch-to-branch and eave-to-branch contacts share a single pending
+// ledger until the canopy advances. No two packets may claim the same room.
+uint reserveTwig14(uint pad,uint want){
+    uint room=uint(floor(1.e9*max(0.,.082-TwigLoad14[pad].x)*TwigArea14[pad]));
+    uint seen;
+    InterlockedAdd(TwigIntake14[pad].x,0u,seen);
+    [allow_uav_condition]while(seen<room){
+        uint take=min(want,room-seen),prior;
+        InterlockedCompareExchange(TwigIntake14[pad].x,seen,seen+take,prior);
+        if(prior==seen)return take;
+        seen=prior;
+    }
+    return 0u;
+}
+// Entry time for the swept centre against a vertex, or against a
+// supporting line after projecting away its tangent. The conjugate
+// root avoids cancellation for intervals starting close to the skin.
+float twigEntry14(float3 q,float3 v,float r2){
+    float h=dot(q,v),c=dot(q,q)-r2;
+    if(h>=0.)return 2.;
+    if(c<=0.)return 0.;
+    // Resolve the miss distance near the point of closest approach.
+    // h*h - vv*c loses the millimetre radius on long, grazing sweeps.
+    precise float vv=dot(v,v);
+    if(vv<=1.e-20)return 2.;
+    precise float3 closest=q-v*(h/vv);
+    precise float disc=vv*(r2-dot(closest,closest));
+    return disc<0.?2.:c/max(1.e-20,-h+sqrt(max(0.,disc)));
+}
+// A finite diamond thickened by the fragment radius consists of its
+// face, four half-cylinders and four spherical corners. Visit the start
+// corner once per directed edge. Only the upper side collects snow.
+void twigRim14(float3 a,float3 v,float3 x,float3 y,float3 n,float r2,
+               inout float at,inout float3 normal){
+    float3 q=a-x,edge=y-x;
+    float inv=rcp(max(dot(edge,edge),1.e-14));
+    float l=dot(q,edge)*inv,dl=dot(v,edge)*inv;
+    float3 u=q-l*edge,w=v-dl*edge;
+    float t=twigEntry14(u,w,r2);
+    float s=l+dl*t;
+    if(t<at && s>=0. && s<=1.){
+        float3 delta=u+w*t;
+        if(dot(delta,n)>=0. && dot(delta,delta)>1.e-16){
+            at=t;normal=normalize(delta);
+        }
+    }
+    t=twigEntry14(q,v,r2);
+    if(t<at){
+        float3 delta=q+v*t;
+        if(dot(delta,n)>=0. && dot(delta,delta)>1.e-16){
+            at=t;normal=normalize(delta);
+        }
+    }
+}
+uint firstTwig14(float3 a,float3 b,float radius,uint source,out float at,out float3 normal){
+    uint chosen=0;at=2.;normal=0;
+    int2 cell=int2(floor(.5*(a.xz+b.xz)))+160;
+    if(any(cell<0)||any(cell>=320))return 0;
+    uint key=uint(cell.x)+320u*uint(cell.y);
+    uint end=TwigIndex14[key+1];
+    [loop]for(uint j=TwigIndex14[key];j<end;j++){
+        uint k=TwigIndex14[j];
+        if(k/3+1==source || TwigArea14[k]<.0005)continue;
+        float4 state=TwigLoad14[k];
+        float3 root=TwigRest14[5*k],tip=TwigRest14[5*k+2];
+        tip.y-=state.w;
+        float3 along=tip-root,wide=.5*(TwigRest14[5*k+3]-TwigRest14[5*k+1]);
+        float3 n=cross(along,wide);
+        n*=rsqrt(max(1.e-12,dot(n,n)));
+        if(n.y<0)n=-n;
+        if(n.y<.18)continue;
+        float3 v=b-a,q=a-root-float3(0,state.x,0);
+        float speed=-dot(v,n),height=dot(q,n);
+        // Reject disjoint vertical spans before the more expensive rim test.
+        if(height<0. || height-max(0.,speed)>radius)continue;
+        float t=speed>0.?max(0.,(height-radius)/speed):0.;
+        if(t>=at || t>1.)continue;
+        float3 p=q+t*v-n*(height-t*speed);
+        float inv=rcp(dot(cross(along,wide),n));
+        float s=dot(cross(p,wide),n)*inv;
+        float w=abs(dot(cross(along,p),n)*inv);
+        if(s>=0. && s<=1. && w<=1.-abs(2.*s-1.)){
+            if(speed>0.){chosen=k+1;at=t;normal=n;}
+            continue;
+        }
+        // The inflated plane alone is too early on the tapered sides
+        // and has no endcaps. Intersect the actual remaining segment.
+        float3 mid=.5*along;
+        float bound=max(length(mid),length(wide))+radius+length(v);
+        if(dot(q-mid,q-mid)>bound*bound)continue;
+        float hit=min(1.000001,at);
+        float3 hitN=n;
+        float rr=radius*radius;
+        twigRim14(q,v,0.,mid+wide,n,rr,hit,hitN);
+        twigRim14(q,v,mid+wide,along,n,rr,hit,hitN);
+        twigRim14(q,v,along,mid-wide,n,rr,hit,hitN);
+        twigRim14(q,v,mid-wide,0.,n,rr,hit,hitN);
+        if(hit<=1. && hit<at){chosen=k+1;at=hit;normal=hitN;}
+    }
+    return chosen;
+}
+float groveY14(uint i){return GroveBed14[i].x+GroveStock14[i]/GroveBed14[i].y;}
+[numthreads(128,1,1)]
+void TreeImpact14(uint bin:SV_DispatchThreadID){
+    uint first=2*bin;
+    if(first>=FragmentCount14)return;
+    [loop]for(int part=1;part>=0;--part){
+        uint i=first+part;
+        if(MaterialPoints[i].x.w<=0. || Fragments14[i].contact.x!=0u)continue;
+        Point14 p=fetchPoint14(i);
+        Fragment14 f=Fragments14[i];f.contact.z++;
+        float3 a=startAt(p),b=p.x.xyz;
+        uint units=uint(round(p.x.w*400000.));
+        float r=pow(units*2.3873241e-10,1./3.);
+        float t;float3 normal;
+        uint twig=firstTwig14(a,b,r,f.contact.w,t,normal);
+        float2 h=sign(b.xz)*min(abs(b.xz)/43.,1.);
+        [unroll]for(int k=0;k<6;k++)h-=(h*(43+116*h*h)-b.xz)/(43+348*h*h);
+        uint2 ij=(uint2)clamp((h+1)*(.5*(GroveN14-1)),0,GroveN14-1.001);
+        float2 lo=float2(GroveAxis14[ij.x],GroveAxis14[ij.y]);
+        float2 hi=float2(GroveAxis14[ij.x+1],GroveAxis14[ij.y+1]);
+        float2 uv=saturate((b.xz-lo)/(hi-lo));
+        uint k0=ij.x+ij.y*GroveN14,k1=k0+(uv.x>uv.y?1:GroveN14),k2=k0+GroveN14+1;
+        float3 w=float3(1-max(uv.x,uv.y),abs(uv.x-uv.y),min(uv.x,uv.y));
+        float floorY=dot(w,float3(groveY14(k0),groveY14(k1),groveY14(k2)))+r;
+        if(twig!=0 && lerp(a.y,b.y,t)>floorY){
+            uint dest=twig-1;
+            f.stats.x++;
+            float speed=max(0.,-dot(normal,p.v.xyz));
+            float3 tangent=p.v.xyz+speed*normal;
+            // Faster contact shatters the load. Only the intercepted mass
+            // that fits on the receiving pad stays, the rest keeps moving.
+            uint want=min(units,uint(round(units*lerp(1.,.28,smoothstep(.35,2.4,speed)))));
+            uint take=want>0?reserveTwig14(dest,want):0u;
+            if(take){
+                f.ledger.y+=take*1.e-9;units-=take;
+            }
+            p.x.xyz=lerp(a,b,t)+.0003*normal;
+            p.v.xyz=.61*tangent+.15*speed*normal;
+            p.v.w=max(.65,p.v.w*exp(-.04*speed));
+            p.c0.xyz*=.25;p.c1.xyz*=.25;p.c2.xyz*=.25;
+            f.contact.w=dest/3+1;
+            if(part==0 && units>=400 && speed>1.5 && MaterialPoints[first+1].x.w<=0. && !(f.contact.z&131072u)){
+                uint piece=units/3;
+                Point14 child=p;
+                float3 kick=cross(normal,float3(.36,0,.51))*min(1.,speed*.32);
+                child.v.xyz+=kick*(1.-float(piece)/units);
+                p.v.xyz-=kick*(float(piece)/units);
+                child.x.w=piece*.0000025;units-=piece;
+                child.f0.w=p.x.x;child.f1.w=p.x.y;child.f2.w=p.x.z;
+                f.stats.y++;f.contact.z|=131072u;
+                Fragments14[first+1].contact=f.contact;storePoint14(first+1,child);
+            }
+        }else if(any(abs(b.xz)>158.) || (all(abs(b.xz)<float2(15.85,14.4)) && b.y<=.01)){
+            f.ledger.z+=units*1.e-9;units=0;
+        }else if(b.y<=floorY){
+            uint qa=min(units,uint(round(units*w.x)));
+            uint qb=min(units-qa,uint(round(units*w.y)));
+            InterlockedAdd(GroveHits14[k0],qa);InterlockedAdd(GroveHits14[k1],qb);
+            InterlockedAdd(GroveHits14[k2],units-qa-qb);
+            f.stats.z++;f.ledger.w+=units*1.e-9;units=0;
+        }
+        p.x.w=units*.0000025;
+        p.f0.w=p.x.x;p.f1.w=p.x.y;p.f2.w=p.x.z;
+        Fragments14[i]=f;storePoint14(i,p);
+    }
+}
+
+// For a substep compare both time-of-impact queries on exactly the same
+// swept segment. A foreign contact owns the segment only if it is first.
+// The compact mailbox has 16 counters, 4096 heads and a word per fragment.
+// Volumes are integer volume quanta (1e-9 m^3 per unit), not depths.
+// [0,16) transfer accounts, [16,4112) hall queue heads, then
+// 64-bit diagnostic totals in nL and per-canopy-slot requests.
+// Contact demand can count a rebound twice. Only credits transfer mass.
+static const uint bridgeSlots14=4130u;
+RWStructuredBuffer<uint> BridgeBook14;
+void bridgeCredit14(uint lo,uint amount){
+    uint old;
+    InterlockedAdd(BridgeBook14[lo],amount,old);
+    if(old+amount<old)InterlockedAdd(BridgeBook14[lo+1],1u);
+}
+[numthreads(128,1,1)]
+void CrossSurface14(uint bin:SV_DispatchThreadID){
+    bool canopy=PointCount==0u;
+    uint start=2u*bin;
+    if(start>=FragmentCount14)return;
+    [loop]for(int part=1;part>=0;--part){
+        uint i=start+part,id=FLIGHT_START14+i;
+        float4 x=MaterialPoints[id].x;
+        if(x.w<=0. || Fragments14[i].contact.x!=0u)continue;
+        if(canopy && any(abs(x.xz)>15.46))continue;
+        // A sub-quantum remainder cannot be credited to a pad. Keep it
+        // on the building solver until it finds a continuous receiver.
+        if(!canopy && x.w<.0000025)continue;
+        Point14 p=fetchPoint14(id);
+        Fragment14 f=Fragments14[i];
+        float3 a=startAt(p),b=x.xyz;
+        float radius=pow(abs(x.w*.0004*.23873241),1./3.);
+        float tw,th,y;float3 nw,nh;
+        uint branch=firstTwig14(a,b,radius,canopy?f.contact.w:0u,tw,nw);
+        if(!canopy && !branch)continue;
+        uint hall=swept14(a,b,radius,th,nh,y);
+        if(canopy?(!hall || (branch && tw<th)):(hall && th<=tw))continue;
+        float3 n=canopy?nh:nw;
+        float t=canopy?th:tw;
+        float3 q=lerp(a,b,t)+.00027*n;
+        if(canopy && n.y>.5)q.y=max(q.y,y+.00027);
+        float speed=max(0.,-dot(n,p.v.xyz));
+        float3 tangent=p.v.xyz+speed*n;
+        p.v.xyz=(canopy?.48:.61)*tangent+(.12*speed)*n;
+        p.v.w=max(.65,p.v.w*exp(-.04*speed));
+        p.c0.xyz*=.25;p.c1.xyz*=.25;p.c2.xyz*=.25;
+        p.x.xyz=q;p.f0.w=q.x;p.f1.w=q.y;p.f2.w=q.z;
+        uint units=uint(canopy?round(x.w*400000.):floor(x.w*400000.));
+        uint request=min(units,uint(round(units*lerp(1.,.28,smoothstep(.35,2.4,speed)))));
+        f.stats.x++;
+        if(canopy){
+            // Mask the local impact pass until all candidates have been
+            // collected. Side walls and undersides can only reflect.
+            uint previous;
+            InterlockedAdd(BridgeBook14[0],1u);
+            InterlockedExchange(BridgeBook14[16u+(hall&4095u)],i+1u,previous);
+            BridgeBook14[bridgeSlots14+i]=n.y>.5?request:0u;
+            bridgeCredit14(4112u,units);
+            if(n.y>.5)bridgeCredit14(4114u,request);
+            else bridgeCredit14(4116u,units);
+            f.contact.xy=uint2(hall,previous);
+            InterlockedAdd(BridgeBook14[1],1u);
+            if(n.y<=.5)InterlockedAdd(BridgeBook14[8],1u);
+        }else{
+            uint take=reserveTwig14(branch-1u,request);
+            bridgeCredit14(4118u,units);
+            bridgeCredit14(4120u,request);
+            if(take<request)InterlockedAdd(BridgeBook14[4122],1u);
+            if(take<request && TwigLoad14[branch-1u].x>=.082)InterlockedAdd(BridgeBook14[4123],1u);
+            float h=min(p.x.w,take*.0000025);
+            f.ledger.y+=h;p.x.w-=h;f.ledger.w=p.x.w;
+            bridgeCredit14(2u,take);
+            InterlockedAdd(BridgeBook14[6],1u);
+            if(take)InterlockedAdd(BridgeBook14[7],1u);
+            if((f.contact.z&524288u)!=0u)bridgeCredit14(4124u,take);
+            // A saturated twig cannot pin a clump at t=0 on every
+            // substep. Keep its unresolved tangential displacement,
+            // bounded by the next real needle fan. Impact14 will also
+            // sweep the residual segment against the hall from q.
+            if(take<request && p.x.w>0.){
+                float friction=min(.89,.34*speed/max(.0001,length(tangent)));
+                p.v.xyz=tangent*(1.-friction)+.12*speed*n;
+                float3 goal=q+bounded((1.-t)*Dt*p.v.xyz,.036);
+                float nextTime;float3 otherN;
+                float leftRadius=pow(abs(p.x.w*.0004*.23873241),1./3.);
+                uint other=firstTwig14(q,goal,leftRadius,0u,nextTime,otherN);
+                if(other!=0u){
+                    goal=lerp(q,goal,nextTime)+.00013*otherN;
+                    p.v.xyz-=min(0.,dot(p.v.xyz,otherN))*otherN;
+                }
+                p.x.xyz=goal;
+            }
+        }
+        // Split using the remaining mass only. Daughter impulses cancel
+        // in the centre of mass. A queued hall credit must stay on parent.
+        // contact.y now links the next slot, not the reserved quantity.
+        uint reserved=canopy && n.y>.5?request:0u;
+        uint left=canopy?units-min(units,reserved):uint(floor(p.x.w*400000.));
+        if(part==0 && speed>1.5 && left>=400u && !(f.contact.z&131072u) && MaterialPoints[id+1].x.w<=0.){
+            float amount=(left/3u)*.0000025;
+            float3 kick=cross(n,float3(.36,.16,.51))*min(1.,speed*.32);
+            Point14 piece=p;
+            piece.v.xyz+=kick*(1.-amount/p.x.w);p.v.xyz-=kick*(amount/p.x.w);
+            piece.x.w=amount;p.x.w-=amount;
+            f.contact.z|=131072u;f.stats.y++;
+            Fragment14 daughter=Fragments14[i+1];
+            daughter.contact=uint4(0,0,f.contact.z,f.contact.w);
+            if(!canopy){f.ledger.w=p.x.w;daughter.ledger.w=amount;}
+            Fragments14[i+1]=daughter;storePoint14(id+1,piece);
+            InterlockedAdd(BridgeBook14[9],1u);
+        }
+        Fragments14[i]=f;storePoint14(id,p);
+    }
+}
+// One owner per receiver even for coincident impacts. Unrelated tiles
+// can deposit in parallel. Hash collisions only lengthen a chain.
+[numthreads(128,1,1)]
+void SeatCross14(uint lane:SV_DispatchThreadID){
+    uint cursor=BridgeBook14[16u+lane];
+    if(!cursor)return;
+    BridgeBook14[16u+lane]=0u;
+    cursor=orderedArrivals14(cursor);
+    [loop]while(cursor){
+        uint i=cursor-1u;
+        Fragment14 f=Fragments14[i];
+        uint k=f.contact.x-1u;
+        uint want=BridgeBook14[bridgeSlots14+i];
+        cursor=f.contact.y;
+        InterlockedAdd(BridgeBook14[0],0xffffffffu);
+        f.contact.xy=0;
+        if(want){
+            Point14 p=fetchPoint14(i);
+            uint available=uint(round(p.x.w*400000.));
+            float2 stock=LandingStock14[k];
+            float cap=asfloat(bedClearance14(k));
+            uint take=min(min(want,available),uint(floor(max(0.,cap-stock.x)*400000.)));
+            if(take){
+                stock.x+=take*.0000025;
+                LandingStock14[k]=stock;
+                p.x.w=(available-take)*.0000025;
+                storePoint14(i,p);
+                bridgeCredit14(4u,take);
+                if(pos(k).y>1.54)bridgeCredit14(10u,take);
+                if(pos(k).y>4.5)bridgeCredit14(13u,take);
+                uint role=roofOwner14(k);
+                if(role!=0u)bridgeCredit14(4126u,take);
+                if(role==2u)bridgeCredit14(4128u,take);
+                InterlockedAdd(BridgeBook14[12],1u);
+            }
+        }
+        Fragments14[i]=f;
+    }
+
+}

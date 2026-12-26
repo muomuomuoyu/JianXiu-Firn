@@ -1,0 +1,499 @@
+#pragma kernel Build
+#pragma kernel Nosing
+#pragma kernel JoinedTangents
+#pragma kernel Shade
+#pragma kernel Compact
+#pragma kernel Zero
+#include "SnowCoverage.hlsl"
+ByteAddressBuffer Data,Faces;
+StructuredBuffer<float2> Stock;
+RWByteAddressBuffer Vertex,Indices;
+RWBuffer<uint> Args;
+uint Count,RoofCount,FaceCount;
+uint FloorStart,FloorFaces,Limited,Wide;
+#include "ViewMask14.hlsl"
+float Join,Blend;
+[numthreads(1,1,1)]
+void Zero(uint i:SV_DispatchThreadID){
+    Args[0]=0;Args[1]=1;Args[2]=0;Args[3]=0;Args[4]=0;
+    Args[5]=0;Args[6]=1;Args[7]=3*FaceCount;Args[8]=0;Args[9]=0;
+}
+float depth(uint k){float2 t=Stock[k];return max(0,lerp(t.y,t.x,Blend));}
+// Guide the free surface by the thickness of the mobile blanket. A wet bank
+// can arch over a small cut, but cannot grow from an isolated dry neighbour.
+float2 sampleSite(uint k){
+    uint3 v=Data.Load3(k*32+4);
+    return float2(asfloat(v.x),depth(v.z&0xffffffu));
+}
+float powder(float2 p){
+    float2 q=floor(p),f=frac(p);f=f*f*(3-2*f);
+    float4 v=frac((q.x+float4(0,1,0,1))*.1031+(q.y+float4(0,0,1,1))*.13787);
+    v*=v+33.33;v=frac(v*(v+v));
+    return lerp(lerp(v.x,v.y,f.x),lerp(v.z,v.w,f.x),f.y)-.5;
+}
+[numthreads(128,1,1)]
+void Build(uint i:SV_DispatchThreadID){
+    if(i>=Count || (!Wide && i>=FloorStart))return;
+    uint4 s=Data.Load4(i*32);
+    float3 p=asfloat(s.xyz);
+    uint key=s.w&0xffffffu;
+    if(Limited && !ViewBits14(key)){
+        Vertex.Store3(i*32,asuint(p));Vertex.Store2(i*32+24,asuint(float2(0,-1)));
+        return;
+    }
+    float d=depth(key);
+    uint4 link=Data.Load4(i*32+16);
+    float margin=(link.x>>24)*.001;
+    link.x&=0xffffffu;
+    float3 n=float3(0,1,0);float lip=0;
+    if(i<FloorStart){
+        bool roof=i<RoofCount;
+        float w=2,top=d*2;float4 reach=0,relief=0;
+        [unroll]for(uint k=0;k<4;k++){
+            uint j=link[k];
+            float2 u=sampleSite(j);
+            float dy=u.x-p.y;
+            float bound=roof?.081:.003;
+            float f=(1-smoothstep(bound*.37,bound,abs(dy)))*smoothstep(roof?.0001:.0005,roof?.0013:.009,u.y);
+            reach[k]=j==i?0:u.y*f;
+            relief[k]=clamp(dy,-.055,.055);
+            top+=f*(u.y+dy*lerp(.64,.94,smoothstep(.03,.095,d)));w+=f;
+            uint b=Data.Load(j*32+16+k*4)&0xffffffu;
+            float2 v=sampleSite(b);
+            dy=v.x-p.y;
+            float g=(1-smoothstep(bound*.63,bound*1.52,abs(dy)))*smoothstep(roof?.0004:.001,roof?.003:.012,v.y);
+            reach[k]=max(reach[k],b==i?0:v.y*g*.72);
+            top+=g*.56*(v.y+dy*lerp(.50,.90,smoothstep(.03,.095,d)));w+=g*.56;
+        }
+        float opposed=max(min(reach.x,reach.y),min(reach.z,reach.w));
+        float bridge=smoothstep(roof?.0003:.005,roof?.0025:.021,opposed)*min(.038,opposed*.76);
+        float mobile=max(d,bridge);
+        float upper=clamp(top/w,.67*mobile,1.38*mobile);
+        d=lerp(mobile,upper,smoothstep(.001,.019,mobile));
+        if(roof){
+            // The outside cut is a free surface. A loaded tile can hold
+            // a small rounded lip, but never a hanging vertical screen.
+            float2 windAxis=float2(.89*p.x+.46*p.z,.89*p.z-.46*p.x);
+            float corr=powder(windAxis*float2(5.1,9.7));
+            float deep=smoothstep(.018,.070,d);
+            float fold=powder(windAxis*float2(1.43,3.8)+corr*.19);
+            float radius=clamp(d*(1.04+.56*corr+.48*fold),.014,.108);
+            // Equalise the top envelope over adjacent buried rolls.
+            float high=0.,weight=0.;
+            [unroll]for(uint z=0;z<4;z++){
+                uint b=Data.Load(link[z]*32+16+4*z)&0xffffffu;
+                uint c=Data.Load(b*32+16+4*z)&0xffffffu;
+                float2 adj=sampleSite(c);
+                float diff=adj.x-p.y;
+                float tap=smoothstep(.002,.016,adj.y)*(1.-smoothstep(.07,.125,abs(diff)));
+                tap*=smoothstep(.002,.011,reach[z]);
+                high+=tap*clamp(diff+adj.y-d,-.34*d,.52*d);weight+=tap;
+            }
+            d+=deep*.69*high/max(1.,weight);
+            float run=saturate(margin/radius);
+            float turn=sqrt(run*(2.-run));
+            lip=(1.-turn)*smoothstep(.002,.012,d);
+            d*=1.-lip;
+            // Fine support probe measures the sill above the raster plane.
+            float contact=(s.w>>24)*.0001;
+            // Restore the actual clay support without inflating optical depth.
+            // A dry or unsupported cell has no displacement.
+            float support=smoothstep(.00004,.0007,d);
+            // Maintain clearance over convex tile shoulders on a loaded span.
+            // At a free boundary an unsupported outer fleck still tapers out.
+            float crown=smoothstep(.002,.011,opposed)*min(.0031,d*.24);
+            // A 20 mm chord can cut through a curved or embossed support.
+            // Estimate sagitta from its central second differences. Reject
+            // open edges, unloaded spans and already buried courses.
+            float2 crest=max(0.,-.125*(relief.xz+relief.yw));
+            float2 spanWet=smoothstep(.0008,.0032,min(reach.xz,reach.yw));
+            float fit=min(min(.0046,d*.96),dot(crest,spanWet));
+            // The probe already resolves sharp ceramic shoulders. Don't
+            // count the chord twice where a measured sill is present.
+            fit*=1.-smoothstep(.007,.023,d);
+            fit*=1.-smoothstep(.00045,.0037,contact);
+            p.y+=(contact+min(.0013,d*.27)+crown+fit)*support*(1.-.48*lip);
+        }else{
+            float gap=(s.w>>24)*.001;
+            float t=saturate(gap/max(.001,min(.069,d*1.12)));
+            float roll=sqrt(t*(2.-t));
+            lip=1-roll;d*=roll;
+        }
+        float2 frame=float2(.89*p.x+.46*p.z,.89*p.z-.46*p.x);
+        float clumps=powder(frame*float2(2.7,6.1))+.41*powder(frame*float2(8,12));
+        float bank=powder(frame*float2(.92,1.9))+.46*powder(frame*float2(1.63,3.8));
+        d+=min(.008,d*.16)*clumps+min(roof?.019:.027,d*.29)*bank;
+    }else{
+        n=normalize(float3(depth(link.y)-depth(link.x),.04,depth(link.w)-depth(link.z)));
+    }
+    p.y+=d;
+    Vertex.Store3(i*32,asuint(p));
+    Vertex.Store3(i*32+12,asuint(n));
+    Vertex.Store2(i*32+24,asuint(float2(lip,d)));
+}
+// Oriented sections emitted by SnowSurfaceGraph. Rows 0..2 sit on the lower bed,
+// 3..5 wrap the upper lip. They share a waterline only if submerged.
+// Every output vertex has a single writer. Inputs are immutable stock.
+ByteAddressBuffer Section;
+uint SectionCount;
+uint rowID(uint a,uint r){return Section.Load(a+32+r*4);}
+float topStock(uint a,uint r){return depth(Data.Load(rowID(a,r)*32+12)&0xffffffu);}
+float loStock(uint a){return .74*depth(Section.Load(a+4))+.26*depth(Section.Load(a+8));}
+void putProfile(uint id,float floorY,float d,float edge){
+    uint key=Data.Load(id*32+12)&0xffffffu;
+    if(Limited && !ViewBits14(key))return;
+    Vertex.Store(id*32+4,asuint(floorY+max(0,d)));
+    Vertex.Store2(id*32+24,asuint(float2(edge,max(0,d))));
+}
+[numthreads(64,1,1)]
+void Nosing(uint i:SV_DispatchThreadID){
+    if(i>=SectionCount)return;
+    uint a=i*52;
+    uint W=Section.Load(a+16), x=Section.Load(a+20);
+    uint l=a-min(1u,x)*52,r=a+min(1u,W-1-x)*52;
+    uint ll=a-min(3u,x)*52,rr=a+min(3u,W-1-x)*52;
+    uint4 section=Section.Load4(a);
+    uint k=section.x;
+    float base=asfloat(Section.Load(a+24)),rise=asfloat(Section.Load(a+28)),sill=base+rise;
+    float3 site=asfloat(Data.Load3(rowID(a,0)*32));
+    float2 w=float2(.89*site.x+.46*site.z,.89*site.z-.46*site.x);
+    float drift=powder(w*float2(1.46,2.4))+.42*powder(w*float2(4,8));
+    float h[5];
+    [unroll]for(uint j=0;j<5;j++){
+        float local=topStock(a,j);
+        float mean=.32*local+.23*(topStock(l,j)+topStock(r,j))+.11*(topStock(ll,j)+topStock(rr,j));
+        h[j]=lerp(local,mean,smoothstep(.001,.009,local));
+    }
+    float cap=.34*h[0]+.34*h[1]+.22*h[2]+.10*h[3];
+    float low=loStock(a);
+    float avg=.30*low+.21*(loStock(l)+loStock(r))+.14*(loStock(ll)+loStock(rr));
+    float foot=depth(section.y);
+    float bank=lerp(low,avg,smoothstep(.002,.016,low));
+    // The wedge at the foot of a solid riser is fed from both sides.
+    // Upper stock bounds the depth of a wind-packed fillet on the lip.
+    float settle=smoothstep(.36*rise,rise,bank)*smoothstep(.001,.014,cap);
+    // Extrapolate the incoming bank from its last two samples up to
+    // the actual wall. Stop at the local repose bound.
+    float slope=clamp(foot-depth(section.z),-.009,.0115);
+    float eddy=powder(w*float2(.84,1.37)+drift*.29);
+    // A striation is continuous across stone joints and clipped by local
+    // snow availability. It does not move mass between height layers.
+    float tongue=powder(w*float2(2.4,5.08)+float2(eddy,drift)*.63);
+    float rollNoise=(.62*eddy+.55*tongue+.28*drift)*smoothstep(.005,.042,cap);
+    float toe=bank+max(0,slope)*.74+settle*min(.036,cap*.79)*(.87+.53*drift+.4*eddy);
+    toe+=min(.021,.23*bank)*rollNoise*smoothstep(.016,.052,bank)*(1.-settle);
+    // The corner between the last lower cell and the first upper cell
+    // has no sample on the wall. Roll a wedge of the mobile upper layer
+    // down into that void. Debit its section area from the crest below.
+    float grain=powder(w*float2(6.6,14.4)+float2(tongue,eddy));
+    float clump=clamp(rollNoise+.54*grain,-.9,.9);
+    // Drift in the last 20 cm of a tread. Follow the actual run links.
+    // Avoid short flights where the next nosing owns any of these samples.
+    // Weight the small ridge at the wall against its wider supply hollow.
+    float ratio=bank/max(.001,rise);
+    float pack=smoothstep(.012,.024,cap)*smoothstep(.012,.040,bank);
+    float spread=0.;
+    float eddyBank=0.;
+    if(section.w>0 && ratio>.15){
+        uint linked[10];float original[10]={0,0,0,0,0,0,0,0,0,0};
+        uint id=k;
+        float reserve=.15;
+        bool free=true;
+        [unroll]for(uint lane=0;lane<10;lane++){
+            uint prev=Data.Load(id*32+24);
+            float2 delta=asfloat(Data.Load3(k*32)).xz-asfloat(Data.Load3(prev*32)).xz;
+            free=free && prev!=id && abs(length(delta)-(.007+.02*lane))<.003;
+            id=prev;linked[lane]=id;
+        }
+        // Keep four rows for the next crest. Validate before reading
+        // any mutable vertex data, so short treads have no shared writers.
+        [unroll]for(uint pad=0;pad<4;pad++){
+            uint prev=Data.Load(id*32+24);
+            float2 delta=asfloat(Data.Load3(k*32)).xz-asfloat(Data.Load3(prev*32)).xz;
+            free=free && prev!=id && abs(length(delta)-(.207+.02*pad))<.003;
+            id=prev;
+        }
+        if(free){
+            [unroll]for(uint tap=0;tap<10;tap++){
+                original[tap]=asfloat(Vertex.Load(linked[tap]*32+28));
+                reserve=min(reserve,original[tap]);
+            }
+        }
+        if(free && reserve>.003){
+            float tuft=powder(w*float2(1.40,3.55)+float2(eddy,tongue)*.46);
+            float snowField=smoothstep(-.55,.50,.36*eddy+.58*clump+1.23*tuft);
+            // Deep crosswinds transport loose powder from a broad hollow.
+            // Keep the drifts on the tread rather than the masonry seams.
+            eddyBank=min(.072,1.04*reserve)*smoothstep(.11,.41,ratio)*(.46+.54*snowField);
+            // Recover a fraction of the lee pocket from the full catchment,
+            // even where one edge sample was scoured by the flow.
+            spread=pack*smoothstep(.016,.043,reserve);
+            // Quadrature at the measured lower centres (17,37,..197 mm).
+            // Net area includes the 17 mm wall strip and half intervals.
+            const float transfer[10]={.85,.59,.286,.068,-.138,-.312,-.409,-.474,-.462,-.365};
+            [unroll]for(uint j=0;j<10;j++)
+                {
+                    // Redistribute within each pair of equal-length bins. A
+                    // softer lobe has the same integral as the narrow one.
+                    float variation=(.090*clump+.053*tuft)*((j==1||j==2)?1.:(j==3||j==4)?-1.:0.);
+                    putProfile(linked[j],base,original[j]+eddyBank*(transfer[j]+variation),0);
+                }
+            toe+=eddyBank;
+        }
+    }
+    // Step junctions receive a broken ridge from wind running along the tread.
+    // Lower banks acquire a shorter fillet, with a continuous waterline.
+    float fullBank=smoothstep(.20,.49,ratio);
+    float cohesive=max(smoothstep(.010,.028,cap)*fullBank,spread);
+    float wedgeSpan=section.w?.010:.017;
+    // Debit a fraction of each loaded sample across a 60 mm crest.
+    // The thin leading sample no longer starves its whole section.
+    float available=min(cap, .25*(h[0]+h[1]+h[2]+h[3]));
+    float ripple=powder(w*float2(4.3,8.2)+float2(eddy,tongue));
+    float bedLoad=smoothstep(.006,.024,cap);
+    float gather=smoothstep(-.46,.56,clump+.58*ripple+.22*eddy);
+    float target=rise+.017+.012*clump;
+    float want=max(0.,target-toe);
+    float budget=.060*available*.68;
+    float reach=min(rise*.81,available*(3.25+2.35*gather));
+    float fill=min(want,reach*cohesive);
+    float skirt=smoothstep(.009,.058,bank)*bedLoad*(1.-cohesive);
+    fill+=min(want-fill,available*(.56+1.36*gather)*skirt);
+    // Let the toe and the rolled upper lip close together rather than
+    // drawing two surfaces over the same thin strip of exposed stone.
+    float opening=max(0.,rise-toe-fill);
+    float neck=min(opening,available*(.45+1.17*gather));
+    float seal=smoothstep(.003,.012,cap)*fullBank*(1.-smoothstep(.012,.046,opening));
+    fill=min(fill+seal*neck,2.*budget/wedgeSpan);
+    opening=max(0.,rise-toe-fill);
+    float foldWidth=min(.023,.87*available)*(.56+.44*gather);
+    float curl=bedLoad*min(.063,1.96*available)*(.29+.71*gather);
+    curl=min(min(curl*smoothstep(0.,.022,opening),opening),
+             max(0.,2.*budget-wedgeSpan*fill)/max(.001,foldWidth));
+    // On a wind-scoured open riser the corner drift can be shallow
+    // while flakes adhere directly to the rough stone below the lip.
+    // Use the rest of the crest budget for a narrow attached return.
+    // Its trailing edge is pinned to the toe when they meet.
+    float feed=.24*bank+.38*cap+.22*h[3]+.16*h[4];
+    float trap=powder(w*float2(2.35,5.21)+float2(tongue,eddy)*.38);
+    float anchor=smoothstep(.002,.011,bank)*smoothstep(.005,.011,cap);
+    anchor*=smoothstep(.009,.017,feed)*smoothstep(.003,.029,opening);
+    float fleck=smoothstep(-.44,.15,.61*clump+1.06*trap+.48*ripple+.22*drift);
+    // Fine wind grooves perturb the adhesion front independently of
+    // the larger drift lobes. Retain the ablation cuts in exposed bays.
+    float fissure=powder(w*float2(11.9,17.4)+float2(grain,ripple)*.48);
+    float loading=anchor*saturate(.31+.72*fleck+.18*fissure+.09*grain);
+    float filmWidth=.0027+.0014*(.5+.5*grain);
+    // A continuous film requires two loaded beds and a positive section
+    // budget. The surface must not disconnect when noise changes sign.
+    // Evaluate the cheapest admissible section first. A full toe costs
+    // wedgeSpan/2 per metre of height, a bonded wall just its thickness.
+    float span=max(0.,rise-toe)+min(.0012,.12*cap);
+    float maxWidth=budget/max(.001,span);
+    float supply=sqrt(max(0.,min(cap,available)*bank));
+    float bonded=smoothstep(.0041,.0062,supply)*smoothstep(.00124,.00184,maxWidth);
+    float seated=max(bonded,smoothstep(.007,.012,min(available,bank)));
+    filmWidth=lerp(filmWidth,min(filmWidth,max(.00124,.86*maxWidth)),seated);
+    float feasible=max(0.,(budget-filmWidth*span)/max(.0001,.5*wedgeSpan-filmWidth));
+    fill=lerp(fill,min(feasible,fill),seated);
+    opening=max(0.,rise-toe-fill);
+    float charge=max(0.,2.*budget-wedgeSpan*fill);
+    float attached=min(opening+min(.0012,.12*cap),rise*1.07*loading);
+    float fixedEdge=max(anchor*smoothstep(.007,.032,attached),seated*smoothstep(0.,.002,opening));
+    float sectionWidth=lerp(foldWidth,2.*filmWidth,fixedEdge);
+    float limitCurl=(opening+.12*cap-wedgeSpan*fill)/(1.+sectionWidth);
+    float junction=toe+fill<rise?min(opening+.0012,max(0.,limitCurl)):0.;
+    curl=min(lerp(max(curl,attached),junction,seated),min(junction,charge/max(.001,sectionWidth)));
+    float rebate=.5*(wedgeSpan*fill+sectionWidth*curl)/.060;
+    toe+=fill;
+    float keep=saturate(1.-rebate/max(.000001,cap));
+    cap*=keep;
+    [unroll]for(uint f=0;f<4;f++)h[f]*=keep;
+    float buried=smoothstep(.90*rise,1.13*rise,toe);
+    float initial=section.w?lerp(foot,low,.20)+.85*eddyBank:foot;
+    float limit=cap*(1+.21*drift+.11*grain);
+    float crown=max(0,.29*h[0]+.46*h[1]+.25*h[2]);
+    float turn=saturate(.02333/max(.007,cap*(1.60+.58*drift)));
+    float rounded=sqrt(turn*(2.-turn));
+    float inner=(.24*h[1]+.51*h[2]+.25*h[3])*(1+.10*drift);
+    // Fit a single surface tangent between the last lower contact and
+    // the inside of a buried step. Two profiles meet at the same sill.
+    float slopeJoin=clamp((rise+inner-initial)/.060,-.68,1.28);
+    // Flow onto the buried edge on a continuous convex arc. The material
+    // samples a path through the bank even at a very thin upper contact.
+    float arch=min(.009,cap*.18)*smoothstep(.002,.042,cap)*(.95+.5*clump);
+    float interpolated=max(.001,initial-rise+.016864*slopeJoin+.808*arch);
+    // Let the foot turn continuously into the cap as the last sliver
+    // of stone disappears; avoid a dark crease at the shared waterline.
+    float wrap=cohesive*smoothstep(.002,.021,fill);
+    interpolated=max(interpolated,wrap*min(.016,.48*cap));
+    slopeJoin+=.438*4*arch/.06;
+    float wet=smoothstep(rise,rise+.016,toe);
+    float roll=lerp(min(.0012,.12*cap),interpolated,wet);
+    float joined=toe>=rise?rise+roll:min(toe,rise+roll-curl);
+    float lip=roll;
+    float closed=(1.-smoothstep(.0,.014,max(0.,opening+lip-curl)))*fixedEdge;
+    putProfile(k,base,section.w?lerp(initial,joined,.28):max(0,initial-.023),.21*seated);
+    putProfile(k+W,base,lerp(initial,joined,section.w?.74:lerp(.16,.57,wrap)),.36*seated);
+    putProfile(k+2*W,base,joined,.35*seated);
+    float pathDepth=min(.016,.54*curl);
+    pathDepth=lerp(pathDepth,min(filmWidth,curl),fixedEdge);
+    float front=filmWidth*fixedEdge;
+    float seatZ=asfloat(Data.Load((k+2*W)*32+8));
+    Vertex.Store((k+2*W)*32+8,asuint(seatZ-front*closed));
+    putProfile(k+3*W,sill-curl-pathDepth,lip+pathDepth,1-buried);
+    // A loaded lip curls towards the lower step. A submerged one is pinned.
+    float overhang=max(foldWidth*bedLoad,min(.036,cap*.68)*saturate(.50+.49*eddy+.31*drift+.53*clump))*(1-wet);
+    limit*=1.+.34*rollNoise+.13*grain;
+    float dry1=lerp(lip,limit,.19);
+    float dry2=lerp(lip,limit,.38);
+    [unroll]for(uint s=0;s<4;s++){
+        uint id=s<3?k+(3+s)*W:rowID(a,0);
+        float z=asfloat(Data.Load(id*32+8));
+        float dx=s==0?.09:s==1?.78:s==2?1.:.74;
+        // Keep the bonded layer outside the stone, with a rounded top.
+        float seat=s==0?seatZ-front:s==1?seatZ-front*(1.30+.21*grain):
+                   s==2?seatZ-front*1.56:min(z-min(.0034,overhang*.45),seatZ-max(.00058,.58*front));
+        // A return climbing a tall riser needs one station *outside*
+        // the corner at or above the sill. The next station lies back
+        // on the tread. Otherwise the straight chord cuts into stone.
+        Vertex.Store(id*32+8,asuint(lerp(z-overhang*dx,seat,fixedEdge)));
+    }
+    putProfile(k+4*W,sill-.60*curl,lerp(dry1,lip+.00033*slopeJoin,wet),.84*(1-buried));
+    putProfile(k+5*W,sill-.19*curl,lerp(dry2,lip+.00134*slopeJoin,wet),.65*(1-buried));
+    putProfile(rowID(a,0),sill,lerp(lerp(lip,limit,.52),lip+.00314*slopeJoin,wet),.47*(1-buried));
+    float contact=lerp(lip,crown,max(.77,rounded))*(1+.13*drift+.1*eddy);
+    putProfile(rowID(a,1),sill,lerp(contact,lerp(lip,inner,.536),wet),(1-rounded)*(1-buried));
+    if(wet>0){
+        [unroll]for(uint idx=0;idx<5;idx++){
+            uint id=idx<3?k+3*W+W*idx:rowID(a,idx-3);
+            float cover=asfloat(Vertex.Load(id*32+28));
+            if(cover>=0){
+                float path=wet*min(.047,cap)*(idx<4?1.:.55);
+                Vertex.Store(id*32+28,asuint(max(cover,path)));
+            }
+        }
+    }
+    putProfile(rowID(a,2),sill,inner,0);
+    putProfile(rowID(a,3),sill,(.22*h[2]+.56*h[3]+.22*h[4])*(1+.066*drift),0);
+}
+float height(uint k){return asfloat(Vertex.Load(k*32+4));}
+[numthreads(128,1,1)]
+void Shade(uint i:SV_DispatchThreadID){
+    if(i>=FloorStart)return;
+    if(Limited && asfloat(Vertex.Load(i*32+28))<0.)return;
+    uint4 link=Data.Load4(i*32+16);
+    link.x&=0xffffffu;
+    // Do not let a step in the last sample become a transverse hard
+    // normal line across every valley of a tiled roof.
+    float2 span=max(float2(.005,.00025),float2(asfloat(Data.Load(link.y*32))-asfloat(Data.Load(link.x*32)),
+        asfloat(Data.Load(link.w*32+8))-asfloat(Data.Load(link.z*32+8))));
+    // Preserve the signed tangent of the rolled underside.
+    float signedRun=asfloat(Vertex.Load(link.w*32+8))-asfloat(Vertex.Load(link.z*32+8));
+    float riseZ=height(link.z)-height(link.w);
+    float3 n=normalize(float3((height(link.x)-height(link.y))/span.x,1,riseZ/span.y));
+    if(i>=RoofCount && abs(riseZ)>.0001 && abs(signedRun-span.y)>.0001){
+        n=normalize(float3(n.x*abs(riseZ),signedRun,riseZ));
+        // Round the return into the riser. Limit undersides only on
+        // narrow vertical films, not on projecting cornices.
+        float wall=smoothstep(.024,.068,abs(riseZ))*(1.-smoothstep(.004,.012,abs(signedRun)));
+        n=normalize(lerp(n,float3(n.x,.17,n.z),wall));
+    }
+    // The full neighbourhood is required only near a cut or on
+    // exposed thin rolls. Buried roof faces already have a smooth bed.
+    [branch]if(i<RoofCount && ((Data.Load(i*32+16)>>24)<105 ||
+        (n.y<.92 && asfloat(Vertex.Load(i*32+28))<.035))){
+        float3 edgeNormal=n;
+        float3 sum=0;
+        [unroll]for(uint k=0;k<4;k++){
+            uint4 b=Data.Load4(link[k]*32+16);
+            b.x&=0xffffffu;
+            sum+=normalize(float3(height(b.x)-height(b.y),.040,height(b.z)-height(b.w)));
+        }
+        float slope=1.-smoothstep(.61,.93,n.y);
+        float3 blended=normalize(edgeNormal+lerp(.33,.69,1.-smoothstep(.63,.91,n.y))*sum);
+        // Where an exposed ridge turns away from the sky, soften the
+        // change of curvature across one more ring. Preserve the signed
+        // fall of the channel and all tile silhouettes.
+        float thin=1.-smoothstep(.014,.036,asfloat(Vertex.Load(i*32+28)));
+        float ridgeWeight=slope*thin;
+        float3 wide=0;
+        [branch]if(ridgeWeight>.01){
+            [unroll]for(uint j=0;j<4;j++){
+                uint id=Data.Load(link[j]*32+16+4*j)&0xffffffu;
+                uint4 t=Data.Load4(id*32+16);t.x&=0xffffffu;
+                wide+=normalize(float3(height(t.x)-height(t.y),.040,height(t.z)-height(t.w)));
+            }
+        }
+        n=normalize(blended+wide*(.24*ridgeWeight)+float3(0,.14*ridgeWeight,0));
+    }
+    Vertex.Store3(i*32+12,asuint(n));
+}
+float cover(uint k){return asfloat(Vertex.Load(k*32+28));}
+// Joined sections retain separate indices so a dry riser can reopen.
+// Use one tangent at their shared waterline. The last ground sample
+// otherwise shades as an abrupt cut in the snow at grazing angles.
+void soften(uint id,float3 target,float w){
+    float3 n=asfloat(Vertex.Load3(id*32+12));
+    Vertex.Store3(id*32+12,asuint(normalize(lerp(n,target,w))));
+    float2 optical=asfloat(Vertex.Load2(id*32+24));
+    optical.x*=1-w;
+    optical.y=max(optical.y,w*.038);
+    Vertex.Store2(id*32+24,asuint(optical));
+}
+[numthreads(64,1,1)]
+void JoinedTangents(uint i:SV_DispatchThreadID){
+    if(i>=SectionCount)return;
+    uint a=i*52,k=Section.Load(a),W=Section.Load(a+16),low=k+2*W,high=k+3*W;
+    float delta=abs(height(low)-height(high));
+    if(delta>.00005||min(cover(low),cover(high))<=0)return;
+    uint p=rowID(a,0),q=rowID(a,1);
+    if(min(min(cover(k),cover(k+W)),min(cover(p),cover(q)))<0)return;
+    uint2 x=Data.Load2(low*32+16);
+    float dx=max(.02,asfloat(Data.Load(x.y*32))-asfloat(Data.Load(x.x*32)));
+    float dz=asfloat(Data.Load(q*32+8))-asfloat(Data.Load((k+W)*32+8));
+    float3 n=normalize(float3((height(x.x)-height(x.y))/dx,1,(height(k+W)-height(q))/max(.01,dz)));
+    // A vertical coating and the snowbank meet at the base, not at
+    // the tread surface. Don't flatten an entire vertical face as its
+    // bottom first touches the bank. This avoids square highlights.
+    float vertical=max(0.,height(q)-height(low));
+    float w=smoothstep(.001,.012,cover(p))*(1.-smoothstep(.020,.054,vertical));
+    soften(k+W,n,.72*w);soften(low,n,w);soften(high,n,w);
+    soften(k+4*W,n,w);soften(k+5*W,n,.96*w);
+    soften(p,n,.91*w);soften(q,n,.33*w);
+}
+groupshared uint blockCount[2],blockStart[2];
+[numthreads(128,1,1)]
+void Compact(uint i:SV_DispatchThreadID,uint lane:SV_GroupIndex){
+    if(lane<2)blockCount[lane]=0;
+    GroupMemoryBarrierWithGroupSync();
+    uint3 t=0;bool keep=false;float low=0;
+    if(i<FaceCount && (Wide || i<FloorFaces)){
+        t=Faces.Load3(i*12);
+        float3 d=float3(cover(t.x),cover(t.y),cover(t.z));
+        low=min(d.x,min(d.y,d.z));
+        keep=low>=0 && max(d.x,max(d.y,d.z))>=SnowContactCullDepth;
+    }
+    uint local=0,bin=0;
+    if(keep){
+        bin=low>Join?1u:0u;
+        InterlockedAdd(blockCount[bin],3u,local);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(lane<2){
+        uint size=blockCount[lane];
+        if(size){
+            uint head;InterlockedAdd(Args[lane*5],size,head);
+            if(lane==1){
+                head=3*FaceCount-size-head;
+                InterlockedMin(Args[7],head);
+            }
+            blockStart[lane]=head;
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(!keep)return;
+    uint offset=blockStart[bin]+local;
+    Indices.Store3(offset*4,t.xyz);
+
+}

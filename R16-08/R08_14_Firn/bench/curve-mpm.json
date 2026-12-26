@@ -1,0 +1,134 @@
+[
+  {
+    "frame": 0,
+    "active": 2,
+    "extra": 0,
+    "moved": 0,
+    "airHeight": 1.2438764572143555,
+    "maxPositionM": 0.0,
+    "maxVelocityMps": 0.0,
+    "maxRemapM": 0.0,
+    "unequalMassWords": 0
+  },
+  {
+    "frame": 1,
+    "active": 223,
+    "extra": 0,
+    "moved": 0,
+    "airHeight": 0.991131067276001,
+    "maxPositionM": 0.0,
+    "maxVelocityMps": 0.0,
+    "maxRemapM": 0.0,
+    "unequalMassWords": 0
+  },
+  {
+    "frame": 2,
+    "active": 453,
+    "extra": 230,
+    "moved": 389,
+    "airHeight": 0.6933482885360718,
+    "maxPositionM": 1.9073486328125e-06,
+    "maxVelocityMps": 0.0001653730869293213,
+    "maxRemapM": 3.814697265625e-06,
+    "unequalMassWords": 0
+  },
+  {
+    "frame": 3,
+    "active": 762,
+    "extra": 539,
+    "moved": 730,
+    "airHeight": 0.39334991574287415,
+    "maxPositionM": 8.821487426757812e-06,
+    "maxVelocityMps": 0.0003587380051612854,
+    "maxRemapM": 5.403533577919006e-06,
+    "unequalMassWords": 0
+  },
+  {
+    "frame": 4,
+    "active": 644,
+    "extra": 421,
+    "moved": 605,
+    "airHeight": 0.09335088729858398,
+    "maxPositionM": 1.621246337890625e-05,
+    "maxVelocityMps": 0.00046969950199127197,
+    "maxRemapM": 3.814697265625e-06,
+    "unequalMassWords": 0
+  },
+  {
+    "frame": 5,
+    "active": 305,
+    "extra": 82,
+    "moved": 172,
+    "airHeight": -0.20664843916893005,
+    "maxPositionM": 7.867813110351562e-06,
+    "maxVelocityMps": 0.00013019144535064697,
+    "maxRemapM": 3.814697265625e-06,
+    "unequalMassWords": 0
+  },
+  {
+    "frame": 6,
+    "active": 223,
+    "extra": 0,
+    "moved": 4,
+    "airHeight": -0.5066477060317993,
+    "maxPositionM": 1.430511474609375e-06,
+    "maxVelocityMps": 5.00255019630913e-08,
+    "maxRemapM": 5.960464477539062e-07,
+    "unequalMassWords": 0
+  },
+  {
+    "frame": 7,
+    "active": 2,
+    "extra": 0,
+    "moved": 0,
+    "airHeight": -0.8066469430923462,
+    "maxPositionM": 0.0,
+    "maxVelocityMps": 0.0,
+    "maxRemapM": 0.0,
+    "unequalMassWords": 0
+  },
+  {
+    "frame": 8,
+    "active": 760,
+    "extra": 537,
+    "moved": 724,
+    "airHeight": -1.1066460609436035,
+    "maxPositionM": 4.0531158447265625e-06,
+    "maxVelocityMps": 0.0003311336040496826,
+    "maxRemapM": 1.2712553143501282e-06,
+    "unequalMassWords": 0
+  },
+  {
+    "frame": 9,
+    "active": 438,
+    "extra": 215,
+    "moved": 370,
+    "airHeight": -1.4066452980041504,
+    "maxPositionM": 5.4836273193359375e-06,
+    "maxVelocityMps": 0.0002050846815109253,
+    "maxRemapM": 1.9078142940998077e-06,
+    "unequalMassWords": 0
+  },
+  {
+    "frame": 10,
+    "active": 572,
+    "extra": 349,
+    "moved": 528,
+    "airHeight": -1.7066445350646973,
+    "maxPositionM": 2.0410865545272827e-05,
+    "maxVelocityMps": 0.0005838349461555481,
+    "maxRemapM": 5.086883902549744e-06,
+    "unequalMassWords": 0
+  },
+  {
+    "frame": 11,
+    "active": 223,
+    "extra": 0,
+    "moved": 31,
+    "airHeight": -2.006643772125244,
+    "maxPositionM": 2.807285636663437e-05,
+    "maxVelocityMps": 0.0004395032301545143,
+    "maxRemapM": 1.9073486328125e-06,
+    "unequalMassWords": 0
+  }
+]

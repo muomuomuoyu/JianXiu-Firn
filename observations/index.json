@@ -1,0 +1,373 @@
+{
+  "format": "uint8, native green channel, x/y from top left, row-major",
+  "rect": "x,y,width,height",
+  "frames": [
+    0,
+    2,
+    4,
+    6,
+    8,
+    10,
+    14,
+    16,
+    18,
+    20,
+    22,
+    24
+  ],
+  "yawStepDeg": 0.02251063,
+  "items": {
+    "edge-before": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/jx-hall-edge-first-edge.png",
+      "sourceSha256": "cc699e0f2debd289110edec0c2f9d84bb444b5dbcb66040b6bb1726bc6505f04",
+      "rect": [
+        703,
+        301,
+        61,
+        106
+      ],
+      "sha256": "5d46902db067e95d92e04b64eef2a5d8ad35e70b2679345057c3eb61652e5764"
+    },
+    "drip-before": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/jx-hall-edge-first-drip.png",
+      "sourceSha256": "d19b9725edef51b59c25b0c2a18eb284ee02c398d2ee3b4528742375f89888c5",
+      "rect": [
+        519,
+        221,
+        73,
+        115
+      ],
+      "sha256": "ca53645b23498399cb9f637f1f613c9494624352110196cdab97d601669e3fbd"
+    },
+    "rail-before": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/jx-hall-steps-steady-steps.png",
+      "sourceSha256": "832f1fbb0eed1006bb3a8215281ac3b647c8c8a476b8799e064ec2d23e7bdaad",
+      "rect": [
+        2090,
+        254,
+        320,
+        294
+      ],
+      "sha256": "101abdbefaed3fa25113f75d8a7ba2e766853c8a2e22bd1ed27d4c27ea050a63"
+    },
+    "local-before": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/jx-liveprobe-edge-first-edge.png",
+      "sourceSha256": "95e911d7af441667df05f94038e7938eabbd0d9f5b8d0cf6d7ef7927b79425b6",
+      "rect": [
+        703,
+        301,
+        61,
+        106
+      ],
+      "sha256": "983d64b817f3f0c782ddceec9eb33845661522661855ccd8bc0200809da59313"
+    },
+    "tips-before-0": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/current-0.png",
+      "sourceSha256": "385aee3daaf93bc7a95152dbff45a332b1ce2dd85601519c3ef4b691662c3641",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "8485c6c9e912761e887c2bbb868358537a86a84d330babb10c053a8f9b253960"
+    },
+    "tips-before-2": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/current-2.png",
+      "sourceSha256": "6835301dab4240ffdce4c710c616dcf697f7c1d2cb44a8b55d791c46e80571da",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "b596d72d2a5d972a423147e15de99dae89ca02eeff6536c8eecd47b9aecebe79"
+    },
+    "tips-before-4": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/current-4.png",
+      "sourceSha256": "1765aef6151d7fbb9c1d2dc9551ea18285313c33f3203983900c744393b444bb",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "70bbc9c929d768cc4412feed1b735ad8db7dcc10bcbbe057fc253253bea99dae"
+    },
+    "tips-before-6": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/current-6.png",
+      "sourceSha256": "887582685f51762a0320761d12c86d48744050c940a2cf0fbd887380963447c6",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "f00bc90c686e48bff1c14f0290d0f3aca47a95ca3e1423b2acd1d13271b2b734"
+    },
+    "tips-before-8": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/current-8.png",
+      "sourceSha256": "562b8e4ca232382ac8a56e84f6ae2e6b96d8cb2b8956fb86bb3da9c8b334e214",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "f2ea3a11dc2f047127cf66bc58ceeb29a48168ba2e5cd3ce299f94a582cd583e"
+    },
+    "tips-before-10": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/current-10.png",
+      "sourceSha256": "f7380977027258582b767f60e785536355c3bbb0b616b8a2f23a1971d367374e",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "7de5e5d3e08419a8305377348ef9173e397e43652ebf2d0b94edfc5bb39c1633"
+    },
+    "tips-before-14": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/current-14.png",
+      "sourceSha256": "c4b4673b353f564b1ed594dc347f28b89394850392a6c8b098fc266f40bd1a52",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "eebe981ed5d0ff942ed28dbd54685547e8ad88532382341306da6ac3b66c2e12"
+    },
+    "tips-before-16": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/current-16.png",
+      "sourceSha256": "ade13e214775f6941ae7364affec50cd8d63878ef5cb256175ea82130c59d0d1",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "1ff702c559ba79ee04f45054f1702ee9928994bc9b65579ae79633b79899f4de"
+    },
+    "tips-before-18": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/current-18.png",
+      "sourceSha256": "6f87e236435fec1ad7cad523a7a7ff6071053b0db5fdd52e506d2515bf890e23",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "d7b4a9d9d080e1cdfd07d1a7088fcd91dd5884130e637d1d44b65d31121d7571"
+    },
+    "tips-before-20": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/current-20.png",
+      "sourceSha256": "3b4ac7c4d6985c24b75ac1852f704fc93fbedb25fb4e3df3061f6201bb613063",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "966dade43ea5c94396f3f3ca5b86879cb77e81abe500fac4f7b1e8008047df8e"
+    },
+    "tips-before-22": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/current-22.png",
+      "sourceSha256": "565f1b51ec4782c98d5297a7bf3be6411642feebe7a76889eedb990c75e3e791",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "f0e4ed773fe787351a105846860f2948e7682e5be9f348ae6928e8a33a07a24e"
+    },
+    "tips-before-24": {
+      "source": "R16-08/R08_14_Firn/bench/driftBase/current-24.png",
+      "sourceSha256": "487b01c1f3a784afe4c83425a8af10c56e51e8cc49aed1605a33faa7bb941f65",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "1d619f1aed8ddbec83ab57f0fbc8433259d3f36475baf7c13088f6395fc80861"
+    },
+    "edge-current": {
+      "source": "R16-08/R08_14_Firn/quick/jx-hall-edge-first-edge.png",
+      "sourceSha256": "27ed9e243ef28697c95884b62701ed61fb9db30df0bf3c60f695cd3b4c20aa5f",
+      "rect": [
+        703,
+        301,
+        61,
+        106
+      ],
+      "sha256": "40a54b51e11ac8c9d510a842b3007b4b7512d36dfeb984d339e80164079ea037"
+    },
+    "drip-current": {
+      "source": "R16-08/R08_14_Firn/quick/jx-hall-edge-first-drip.png",
+      "sourceSha256": "6a710301e206673958e960941f158a86c7b06082186afd07e949931784f22a27",
+      "rect": [
+        519,
+        221,
+        73,
+        115
+      ],
+      "sha256": "105452b850a2b5e115fbe278878a5052d71e8116e021cf055ff5113dfab23899"
+    },
+    "rail-current": {
+      "source": "R16-08/R08_14_Firn/quick/jx-hall-steps-steady-steps.png",
+      "sourceSha256": "37e2bc94eacfe6f8cd5cc0f4144d71b05987d6054c881243affa70cb77f5151c",
+      "rect": [
+        2090,
+        254,
+        320,
+        294
+      ],
+      "sha256": "cdd32c2dec6529ada705b3b98d5a3f1ab34e778c3f413bf8d1f6fc90325df324"
+    },
+    "local-current": {
+      "source": "R16-08/R08_14_Firn/quick/jx-liveprobe-edge-first-edge.png",
+      "sourceSha256": "144550925661df117613fe9915956f6490abdbad722f09ac74b2df56004ac148",
+      "rect": [
+        703,
+        301,
+        61,
+        106
+      ],
+      "sha256": "a6ff5ff8e4a9c925d8a17dd611711612c9ad0febc60bdf26f3f38db6a1f10d56"
+    },
+    "tips-current-0": {
+      "source": "R16-08/R08_14_Firn/bench/motion/current-0.png",
+      "sourceSha256": "d5c5b38d89beb6c6fe170c92a536697f0bba3bd847f4a76758e343c8f2661cf4",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "859b47d71e5bed82ca69f05daad3d32459137898981744f1392ff9ea4800f0ac"
+    },
+    "tips-current-2": {
+      "source": "R16-08/R08_14_Firn/bench/motion/current-2.png",
+      "sourceSha256": "ea6f9b296c5fa8df358d606ac7d54cd4808f47c6fd43003dfda5f7ae31c0adb3",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "7b222cb90a34873f4711fc14e7492cd32a165943aeec2a9e773887b7a081f50d"
+    },
+    "tips-current-4": {
+      "source": "R16-08/R08_14_Firn/bench/motion/current-4.png",
+      "sourceSha256": "ed8c99cc1b1113e9676eccccc3f37942dda7ae46f1a03cd567852828c439f89d",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "f5fbc48ed7a778b0ec803895dbe6d8ee3d6da4628c9a0d84fc42a31a9bb51e40"
+    },
+    "tips-current-6": {
+      "source": "R16-08/R08_14_Firn/bench/motion/current-6.png",
+      "sourceSha256": "f65963bc28f54249454867a00b041a1cb9f895edfd57d64eb80f31b91918f6d1",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "1835da05fbdd7e76de1123a49cef95f45222e13e061eb7a238fd43dfff3978dc"
+    },
+    "tips-current-8": {
+      "source": "R16-08/R08_14_Firn/bench/motion/current-8.png",
+      "sourceSha256": "47cec70d6429132e5231efb2701bd867e7b7527eaf91e366fdb5573e3712829d",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "8ed8a00a9d5fca48f30e4761ffd1083f5b815437b7b663dbf5099964c3af6e8f"
+    },
+    "tips-current-10": {
+      "source": "R16-08/R08_14_Firn/bench/motion/current-10.png",
+      "sourceSha256": "c1ea1fd904f5bafdb3ddcddd5a123260a2fea1d9c62fc170daf41d401a55c65f",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "497054af757e937bfa7b7fe19030e8e33b8715fe5daafb8c48bb412f6ad10758"
+    },
+    "tips-current-14": {
+      "source": "R16-08/R08_14_Firn/bench/motion/current-14.png",
+      "sourceSha256": "f2734030a9dd8ea9602558f58dc8d05b7e4d578943d76fca448865f089286168",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "0dbb1560328e90cc6e60f332552b92c32d473799f92cec53bb05455109b10478"
+    },
+    "tips-current-16": {
+      "source": "R16-08/R08_14_Firn/bench/motion/current-16.png",
+      "sourceSha256": "3c8a10e6a353212cc0f08f06fde1638bcd98def93264f07443e998f8b36c8c68",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "8aef461bee28f5659529319e2c6b6ccf5b95186c1ae4dcea4f57d365d5b7057b"
+    },
+    "tips-current-18": {
+      "source": "R16-08/R08_14_Firn/bench/motion/current-18.png",
+      "sourceSha256": "9353a7568f42ae1c35f56e77bd0543de71a02fbef70bed084d6014472efc507b",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "a588a76ca9c938136ff25745ad00e5cd2414dcf260f6ac42395d2fecf4139d91"
+    },
+    "tips-current-20": {
+      "source": "R16-08/R08_14_Firn/bench/motion/current-20.png",
+      "sourceSha256": "f496f2838727f001a39b763292b0bf131a7e6628b350a6d670b79e493a3790a9",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "eea3cf410ef97e47d9b49820d4af8a30426c1881e31ac1da0a0e7c8e98384ee0"
+    },
+    "tips-current-22": {
+      "source": "R16-08/R08_14_Firn/bench/motion/current-22.png",
+      "sourceSha256": "a6295bbf1b10025f658f15386caccb9da3f5b8a877fbb12893cbcbb89f29986f",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "128d4336487feb81fa9f13e1e4ccf2b99150b026afaf0e64583ce9a7632e1885"
+    },
+    "tips-current-24": {
+      "source": "R16-08/R08_14_Firn/bench/motion/current-24.png",
+      "sourceSha256": "b78109a4a5b102d41b6559774262c07d8fb35b370d9dc628e0518dfda0c612af",
+      "rect": [
+        1706,
+        737,
+        278,
+        164
+      ],
+      "sha256": "9792a674b18d2adf86fc60236cec9e6eed0de8c97f2f24f89f814f70c294f788"
+    }
+  }
+}

@@ -1,0 +1,1046 @@
+#include "LipShed.hlsl"
+#include "SnowCoverage.hlsl"
+#pragma kernel BakeFeatures
+#pragma kernel ApplyFootprintSky
+#pragma kernel Inspect
+#pragma kernel ProbeAzimuth
+#pragma kernel SelectView
+#pragma kernel CullDry
+#pragma kernel ResetDraw
+#pragma kernel ResolveColumnWind
+#pragma kernel LandColumn
+#pragma kernel Zero
+#pragma kernel ResolveLimits
+#pragma kernel Refine
+#pragma kernel ClearLeaves
+#pragma kernel ClearBanks
+#pragma kernel QueueBanks
+#pragma kernel BankFlow
+#pragma kernel SettleJoints
+#pragma kernel ExchangeLoadedPack
+#pragma kernel CoupleWetFaces14
+#pragma kernel TimberFlux14
+#pragma kernel Advance
+#pragma kernel AdvanceAudit
+#pragma kernel PublishAge14
+#pragma multi_compile_local __ JX_DIRECT_AGE14
+#pragma multi_compile_local __ JX_SPARSE14
+#pragma kernel Form
+#pragma kernel SettleImpacts14
+#pragma kernel TraceImpacts14 JX_TRACE_IMPACT14
+#pragma kernel GatherCourt14
+#pragma kernel CourtAB14
+#pragma kernel CourtBA14
+#pragma kernel FormCourt14
+#pragma kernel CloseCourt14
+#pragma kernel SplitWall14
+// Unstructured, multiple disconnected strata. No building or material identifiers.
+ByteAddressBuffer Bed;
+#include "BedAccess14.hlsl"
+StructuredBuffer<float2> Prev;
+RWStructuredBuffer<float2> Out;
+// Settled and compact stock, in equivalent metres at reference density.
+StructuredBuffer<uint> PublishedAge;
+RWStructuredBuffer<uint> SnowAge;
+// Pending data is uint2 to keep compact half-pairs bit-exact (including
+// float denormals). Finish the whole transaction before landing or draw.
+RWStructuredBuffer<uint2> Pending14;
+void storeEvolved14(uint i,float2 state,uint history){
+#ifdef JX_DIRECT_AGE14
+    Out[i]=state;
+    SnowAge[i]=history;
+#else
+    Pending14[i]=uint2(asuint(state.x),history);
+#endif
+}
+float AgeSeconds;
+
+StructuredBuffer<uint4> ColumnDeposits; // row, stock depth (float bits), stable ledger slot, padding
+RWStructuredBuffer<float2> ColumnLedger; // accepted, overflow in cubic metres
+uint ColumnPackets;
+float ColumnAuditEnabled;
+StructuredBuffer<float2> Air;
+RWByteAddressBuffer Vertex;
+uint Count,StartNode;
+uint StormTail14,BreezePages14;
+// SkyPages14 keeps original words (including mutable apertures and
+// fine-pattern references). The high bit denotes an uncompressed page.
+uint skyPage14(uint i){return ((Count+3u)>>2u)+(i>>9u);}
+uint skySlot14(uint i,uint page,uint codes){
+    uint entry=(codes>>((i&3u)*8u))&255u;
+    return (page&0x7fffffffu)+((page&0x80000000u)!=0u?(i&511u):entry);
+}
+[numthreads(256,1,1)]
+void PublishAge14(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    uint2 packed=Pending14[i];
+    SnowAge[i]=packed.y;
+    Pending14[i]=uint2(packed.x,asuint(Prev[i].x));
+}
+float Step,Flux,Blend,Vertical,Accumulated;
+float2 Wind;
+float BreezeSector; // fractional bin, angles counted from +X toward +Z
+float4 Compass;
+uint HasCone;
+float ApproachHeight,LandingHeight;
+ByteAddressBuffer Cone, SurfaceTags;
+// Integrate a spread of airborne trajectories. Pillar wake cells use the
+// same aperture as the terrace. Neither a fixed radius nor an object name
+// defines a deposition boundary.
+float angular(uint mask,uint k){
+    uint b=(k+24)%24;
+    return .40*((mask>>b)&1u)
+         + .21*(((mask>>((b+23)%24))&1u)+((mask>>((b+1)%24))&1u))
+         + .09*(((mask>>((b+22)%24))&1u)+((mask>>((b+2)%24))&1u));
+}
+// Projection is p.xz + p.y * drift. Its index is the travel direction,
+// not the bearing of the sky seen when looking upstream.
+float windBeam(uint mask,float sector){
+    float angle=frac(sector*.125)*24.;
+    uint k=(uint)floor(angle);
+    return lerp(angular(mask,k),angular(mask,k+1),frac(angle));
+}
+RWStructuredBuffer<float2> BearingProbe;
+[numthreads(24,1,1)]
+void ProbeAzimuth(uint i:SV_DispatchThreadID){
+    uint mask=1u<<i;
+    BearingProbe[i]=float2(windBeam(mask,i/3.),windBeam(mask,i/3.+4.));
+}
+float spread(uint i,float direct,float vertical,float elevation){
+    if(!HasCone||dot(Wind,Wind)<.3844)return direct;
+    // The undisturbed approach has measured straight-ray visibility for
+    // this speed and heading. A broad wake kernel here would cast the
+    // riser shadow sideways across the entire leading bank at grazing wind.
+    // Include the overlap band owned by the lower, unmeshed stock.
+    // Respect the full stair catchment. Flow across a buried first lip
+    // couples its two sides, so the narrow exposure must cover both.
+    bool approach=elevation>=ApproachHeight-.006 && elevation<LandingHeight-.006;
+    if(approach && direct>=.9999)return direct;
+    uint address=i;
+    [branch]if(HasCone==2u)address=skySlot14(i,Cone.Load(4u*skyPage14(i)),Cone.Load(4u*(i>>2)));
+    uint mask=Cone.Load(4u*address);
+    float beam=windBeam(mask,BreezeSector);
+    float diffused=countbits(mask&0xffffffu)/24.;
+    float falling=(HasCone==2u?((mask>>24)&15u):countbits(mask>>24))/8.;
+    float settle=lerp(falling,vertical,.34);
+    float oblique=lerp(beam,settle,.14);
+    float cone=lerp(oblique,diffused,.12);
+    // Use a single visibility function on both sides of the wake grid.
+    // On overlapping rolls the fine roof aperture resolves shallow grazing rays.
+    uint tag=(mask>>28)&1u;
+    [branch]if(HasCone!=2u)tag=(SurfaceTags.Load(i&~3u)>>((i&3u)*8u))&255u;
+    // The wake of a blocker can admit lateral flurries on an otherwise
+    // shadowed tread. Bound the combination by the larger aperture: a
+    // directly exposed terrace never receives the same flux twice.
+    if(approach)cone=lerp(direct,max(direct,cone),.78);
+    else if(tag>=1u && tag<=4u)cone=lerp(direct,max(direct,cone),.32);
+    return lerp(direct,cone,smoothstep(.62,1.35,length(Wind)));
+}
+// Optional baked straight-ray profiles. Bit 31 means the receiver is covered.
+// A single dummy word is bound when disabled; do not read it in that case.
+StructuredBuffer<uint> StormSky;
+uint StormBit, StormFineUniformPlusOne;
+float stormSample(uint3 payload,uint bit){
+    return float((payload[bit>>5]>>(bit&31u))&1u);
+}
+float StormBlend;
+float4 StormOtherBits, StormMix;
+float applyStormSky(uint i, int column, float legacy){
+    float visibleSky=legacy;
+    [branch] if(StormBlend>0 && column<0){
+        uint word=StormSky[skySlot14(i,StormSky[skyPage14(i)],StormSky[i>>2])];
+        if((word&0x80000000u)!=0){
+            uint3 payload=uint3(word,0u,0u);
+            [branch] if(StormFineUniformPlusOne!=0u){
+                [branch] if((word&0x40000000u)!=0u){
+                    uint offset=StormTail14+((word&0x3fffffffu)-Count);
+                    payload=uint3(StormSky[offset],StormSky[offset+1u],StormSky[offset+2u]);
+                }else{
+                    uint fill=0u-((word>>(StormFineUniformPlusOne-1u))&1u);
+                    payload.yz=uint2(fill,fill);
+                }
+            }
+            float open=stormSample(payload,StormBit);
+            if(any(StormMix.xyz>0)){
+                uint3 others=uint3(StormOtherBits.xyz);
+                float3 neighbours=float3(stormSample(payload,others.x),stormSample(payload,others.y),stormSample(payload,others.z));
+                open+=dot(StormMix.xyz,neighbours-open);
+            }
+            visibleSky=lerp(legacy,saturate(open),StormBlend);
+        }
+    }
+    return visibleSky;
+}
+float hash(float2 p){
+    float3 q=frac(p.xyx*float3(.1031,.1030,.0973));
+    q+=dot(q,q.yzx+33.33);
+    return frac((q.x+q.y)*q.z);
+}
+float field(float2 p){
+    float2 x=floor(p),f=frac(p);f=f*f*(3-2*f);
+    return lerp(lerp(hash(x),hash(x+float2(1,0)),f.x),lerp(hash(x+float2(0,1)),hash(x+1),f.x),f.y)-.5;
+}
+#include "Lip.hlsl"
+
+float4 site(uint i){return bedSite14(i);}
+// World-stable texture variation. Position and inventory stay at source precision.
+// Only visibility carries state here. Re-evaluate the exact world-space
+// relief on demand. In particular keep all 24 azimuth flags as full float bits.
+RWStructuredBuffer<uint> Baked;
+StructuredBuffer<uint> Features;
+float relief14(float2 q){return field(q*3.8)+.4*field(q*12.3);}
+[numthreads(256,1,1)]
+void BakeFeatures(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    Baked[i]=asuint(-1.);
+}
+// Four bits per measured area, 24 horizontal headings and vertical snowfall.
+StructuredBuffer<uint4> FootprintRows;
+uint FootprintCount,FootprintStart;
+[numthreads(256,1,1)]
+void ApplyFootprintSky(uint lane:SV_DispatchThreadID){
+    uint index=FootprintStart+lane;
+    if(index>=FootprintCount)return;
+    uint4 row=FootprintRows[index];
+    float sector=BreezeSector*3.;
+    uint a=uint(floor(sector))%24u,b=(a+1u)%24u;
+    uint l=(row[1u+a/8u]>>(4u*(a%8u)))&15u,r=(row[1u+b/8u]>>(4u*(b%8u)))&15u;
+    uint quantized=uint(round(lerp(float(l),float(r),frac(sector))*256.));
+    uint stock=row.x&0xfffffffu;
+    uint location=stock;
+    [branch]if(BreezePages14!=0u)location=skySlot14(stock,Baked[skyPage14(stock)],Baked[stock>>2]);
+    Baked[location]=asuint(-2.-float((row.x>>28)*4096u+quantized));
+}
+
+float precipitationVisibility(float verticalSky,float original,float packed){
+    if(packed==-1)return original;
+    const float reference=.9/3.5;
+    float speed=length(Wind);
+    uint h=uint(floor(BreezeSector))&7u;
+    uint mask=uint(max(packed,0.));
+    float left=float((mask>>(3u*h))&7u),right=float((mask>>(3u*((h+1u)&7u)))&7u);
+    float nearSky=lerp(left,right,frac(BreezeSector))/7.;
+    if(packed<=-2.){
+        uint code=uint(round(-2.-packed));
+        verticalSky=float(code>>12)/15.;
+        nearSky=float(code&4095u)/(15.*256.);
+    }else if(packed<0){
+        float sector=BreezeSector*3.;
+        uint first=uint(floor(sector))%24u;
+        uint flags=asuint(packed)&0xffffffu;
+        float a=float((flags>>first)&1u),b=float((flags>>((first+1u)%24u))&1u);
+        nearSky=lerp(a,b,frac(sector));
+    }
+    // Separate vertical, weak-oblique and stronger trajectories. Both speed
+    // transitions are continuous. The original broad cone stays active at speed.
+    float nearIncidence=lerp(verticalSky,nearSky,saturate(speed/reference));
+    return lerp(nearIncidence,original,smoothstep(reference,.62,speed));
+}
+#include "ColumnFlow.hlsl"
+float2 velocity(int encoded){
+    // Reject the calm case before reading last tick's cache. No calm prepass is required.
+    int slot=encoded<0?~encoded:encoded;
+    float2 result=Wind;
+    [branch]if(slot>0 && any(Wind!=0))result=Air[slot-1];
+    return result;
+}
+[numthreads(256,1,1)]
+void Zero(uint i:SV_DispatchThreadID){if(i<Count){Out[i]=0;SnowAge[i]=0;}}
+// FXC cannot always unroll a four-neighbour scan with early continues.
+// Explicit component stores preserve all four directions on dynamic paths.
+float4 withNeighbour(float4 v,uint k,float value){
+    if(k==0u)v.x=value;
+    else if(k==1u)v.y=value;
+    else if(k==2u)v.z=value;
+    else v.w=value;
+    return v;
+}
+#define JX_CAPTURE_LEAVES 1
+#include "BuildingTransport.hlsl"
+// Each cell represents a vertical stock column with horizontal area Step squared.
+// Return a per-cell new-snow volume ledger at constant snow density.
+void evolve(uint i, out float2 state, out float4 terms, out uint nextHistory){
+    nextHistory=0u;
+    terms=0;
+    state=float2(0,0);
+    float4 p=site(i);uint addr=bedOffset14(i);
+    float d=Prev[i].x;
+    int4 links=bedLinks14(i);
+    uint flags=bedFlags14(i);
+    int column=bedColumn14(addr);
+    float incidence=0;
+    [branch] if(Flux>0){
+        uint skies=bedSkies14(i);
+        float4 open=float4(skies&255,(skies>>8)&255,(skies>>16)&255,skies>>24)/255.;
+        incidence=lerp(dot(open,Compass),float(flags&1u),Vertical);
+        uint site=i;
+        [branch]if(BreezePages14!=0u)site=skySlot14(i,Features[skyPage14(i)],Features[i>>2]);
+        incidence=precipitationVisibility(float(flags&1u),incidence,asfloat(Features[site]));
+        incidence=applyStormSky(i,column,incidence);
+        incidence=spread(i,incidence,float(flags&1u),p.y);
+    }
+    float4 demands=Requests[i];
+    if(d==0&&demands.w==0&&(incidence<=0||Flux<=0)){
+        return;
+    }
+    float2 flow=velocity(column);
+    // Only the owner thread reads/writes this entry. Enable in-place
+    // history solely for a complete tick with no intermediate publisher.
+#ifdef JX_DIRECT_AGE14
+    uint hist=SnowAge[i];
+#else
+    uint hist=PublishedAge[i];
+#endif
+    float old=min(d,f16tof32(hist&65535u));
+    float hard=min(old,f16tof32(hist>>16));
+    float maxBond=Accumulated*.33+.085*hard;
+    float bonded=min(maxBond,SITE_BOND14(i));
+    float delta=0,wear=0,shed=0;
+    // Incoming velocity is (flow.x,-1,flow.y) in units of fall speed.
+    // Estimate the gradient of the receiving free surface on each connected
+    // plan axis. Real risers and missing neighbours give no surface tangent.
+    float4 rise=0;
+    uint slopeMask=0;
+    [loop]for(uint k=0;k<4;k++){
+        int j=links[k];
+        float2 axis=k==0?float2(1,0):k==1?float2(-1,0):k==2?float2(0,1):float2(0,-1);
+        float along=dot(flow,axis);
+        if(j<0){
+            // A wall stops material. A verified free lip has no receiving cell in
+            // this surface domain. Excess above the bonded layer and repose slope
+            // can leave this face; the audit records that export explicitly.
+            if((flags&(256u<<k))==0){
+                wear+=saturate(.32-.7*along);
+                shed+=releasedLipDepth(d,bonded,flags,Step);
+            }
+            continue;
+        }
+        float4 b=site(j);float other=Prev[j].x;
+        bool riser=(flags&(4096u<<k))!=0;
+        float bedDrop=p.y-b.y;
+        float diff=d-other+bedDrop;
+        if(!riser){
+            rise=withNeighbour(rise,k,(k==0||k==2)?-diff:diff);
+            slopeMask|=1u<<k;
+        }
+        float4 neighbour=Requests[j];
+        float q=k==0?demands.x:k==1?-neighbour.x:k==2?demands.y:-neighbour.y;
+        delta-=scAcceptedEdge(q,demands.z,demands.w,neighbour.z,neighbour.w);
+    }
+    float retain=1;
+    if(wear>0)retain=1-.42*saturate(wear)*erosionAt(wear,lipNoise(p.xz+p.y*.23))*(1-.31*saturate(hard/max(.0001,d)));
+    // Coherent variations in airborne flux along elongated wind fronts.
+    // Only new snowfall depends on direction. Turning cannot reorient old stock.
+    float2 w=Wind/max(.001,length(Wind));
+    float2 uv=float2(dot(p.xz,w),dot(p.xz,float2(-w.y,w.x)));
+    float bend=field(p.xz*.73);
+    float drift=field(uv*float2(.7,1.74)+bend*1.52);
+    float strand=field(uv*float2(1.51,4.65)+drift*1.12);
+    float feed=1+(1-Vertical)*(.77*drift+.42*bend+.36*strand);
+    // Minmod rejects a false tilt at an isolated stock jump (e.g. the lip
+    // of a tile). One-sided connected surfaces still intercept oblique snow.
+    float2 gradients=0;
+    [unroll]for(uint a=0;a<2;a++){
+        uint k=2*a, pair=(slopeMask>>k)&3u;
+        float forward=rise[k], backward=rise[k+1];
+        if(pair==3u)gradients[a]=forward*backward>0?sign(forward)*min(abs(forward),abs(backward)):0;
+        else gradients[a]=pair==1u?forward:pair==2u?backward:0;
+    }
+    // The visibility atlas represents the bare surface. A growing bank cannot
+    // keep intercepting a new, unbounded strip of that same visible sky on
+    // every steep upwind cell. Share the effective fetch over the exposed face.
+    float tilt=dot(flow,gradients)/Step;
+    float projected=max(0,1+tilt/(1+max(0,tilt)*.94));
+    float incident=max(0,Flux*incidence*feed*projected);
+    float offered=incident*retain;
+    // Paired transfers and lip packets have already reserved capacity.
+    float afterTransport=clamp(d+delta-shed,0,p.w);
+    float accepted=scDeposition(afterTransport,1,p.w,offered);
+    float depth=afterTransport+accepted;
+    // Erosion removes fresh powder first. Age does not create or consume mass.
+    float settled=min(afterTransport,old+max(0,d-old)*(1-exp2(-AgeSeconds/95.)));
+    float compact=min(settled,hard+max(0,settled-hard)*(1-exp2(-AgeSeconds*(1+4*saturate(d/.15))/1300.)));
+    nextHistory=f32tof16(settled)|(f32tof16(compact)<<16);
+    state=float2(depth,d);
+    float exported=incident*(1-retain)+shed+(offered-accepted);
+    terms=float4(incident,exported,depth-d,delta)*(Step*Step);
+}
+// Each packet addresses one unique receiver, after all mesh and lip exchanges for this tick.
+[numthreads(256,1,1)]
+void LandColumn(uint i:SV_DispatchThreadID){
+    if(i>=ColumnPackets)return;
+    uint4 packet=ColumnDeposits[i];
+    float incoming=asfloat(packet.y);
+    float2 state=Out[packet.x];
+    float room=max(0,asfloat(bedClearance14(packet.x))-state.x);
+    float accepted=min(room,incoming);
+    Out[packet.x]=float2(state.x+accepted,state.y);
+    // Packets are compacted anew on each step. The slot is unique
+    // because the CPU consolidates every deposit to the same receiver.
+    if(ColumnAuditEnabled>0)ColumnLedger[packet.z]+=float2(accepted,incoming-accepted)*(Step*Step);
+}
+[numthreads(256,1,1)]
+void Advance(uint i:SV_DispatchThreadID){
+    i+=StartNode;
+    if(i>=Count)return;
+    float2 state;
+    float4 unused;
+    uint history;
+    evolve(i,state,unused,history);
+    storeEvolved14(i,state,history);
+}
+// This variant runs only in opt-in diagnostics and accumulates signed changes
+// over complete fixed steps. Each group owns a private row; no global atomics.
+StructuredBuffer<float4> PreviousBudget;
+RWStructuredBuffer<float4> GroupBudget;
+RWStructuredBuffer<float4> SiteAudit;
+uint AuditSites;
+#include "BankSlip.hlsl"
+// Connected pack exchange runs on the published stock before refinement.
+#define MPM_REMAP14 1
+#include "ConnectedSnow.hlsl"
+
+// Finite-volume timber boundary, in the same 20 mm parent columns as
+// deposition, MPM and settlement. The part inside the board cannot hold
+// new powder. Relax that excess outwards, never exporting the bonded bed.
+StructuredBuffer<uint4> TimberPairs14;
+RWStructuredBuffer<float4> TimberBalance14;
+uint TimberFirst14,TimberCount14,TimberReset14;
+float2 displaced14(float4 a,float4 b,float2 da,float db,uint history,float2 wall){
+    float ceiling=wall.x;
+    float submerged=min(da.x,ceiling-a.y);
+    float bonded=max(.0012,f16tof32(history&65535u));
+    float room=min(b.w,ceiling-b.y)-db;
+    if(submerged<=bonded||room<=0.)return 0.;
+    float path=length(a.xz-b.xz);
+    float head=min(ceiling,a.y+da.x)-b.y-db;
+    float pressure=max(0.,head-.61*path);
+    float incoming=max(0.,da.x-da.y);
+    // Keep an outside wedge at rest. Gravity cannot pump powder back
+    // uphill. Fresh incident powder can land on a dry exposed shoulder.
+    float fresh=min(incoming,max(0.,head)*.5);
+    float release=max(fresh,.21*pressure);
+    float q=min(room,min(submerged-bonded,release)*wall.y);
+    if(q<1e-7)return 0.;
+    // The audit must match the rounded floats actually stored in Out.
+    // Reassociation to +/-q loses both endpoint roundings on DX11.
+    precise float after=da.x-q;
+    precise float debit=da.x-after;
+    precise float received=db+debit;
+    precise float credit=received-db;
+    return float2(-debit,credit);
+}
+[numthreads(128,1,1)]
+void TimberFlux14(uint lane:SV_DispatchThreadID){
+    if(lane>=TimberCount14)return;
+    uint k=TimberFirst14+lane;
+    uint4 w=TimberPairs14[k];
+    float2 a=Out[w.x],b=Out[w.y];
+    float2 delta=displaced14(site(w.x),site(w.y),a,b.x,SnowAge[w.x],asfloat(w.zw));
+    if(TimberReset14!=0)TimberBalance14[k]=0.;
+    if(delta.x>=0.||delta.y<=0.)return;
+    Out[w.x]=float2(a.x+delta.x,a.y);
+    Out[w.y]=float2(b.x+delta.y,b.y);
+    float2 volume=delta*(Step*Step);
+    TimberBalance14[k]+=float4(-volume.x,volume.y,abs(volume.x+volume.y),1.);
+    if(TraceSlips){
+        SiteAudit[w.x]+=float4(0.,0.,volume.xx);
+        SiteAudit[w.y]+=float4(0.,0.,volume.yy);
+    }
+}
+
+// Short, mutually visible support discontinuities omitted by the larger
+// contact stencils. One writer owns both finite volumes in each matching.
+// The two stocks are equivalent snow depths on equal-area parent cells.
+ByteAddressBuffer WetPairs14;
+RWStructuredBuffer<float2> WetLedger14;
+uint WetFirst14,WetCount14,WetTrace14;
+[numthreads(128,1,1)]
+void CoupleWetFaces14(uint lane:SV_DispatchThreadID){
+    if(lane>=WetCount14)return;
+    uint k=WetFirst14+lane;
+    if(WetTrace14!=0)WetLedger14[k]=0.;
+    uint2 e=WetPairs14.Load2(8*k);
+    float4 a=site(e.x),b=site(e.y);
+    float2 pa=Out[e.x],pb=Out[e.y];
+    float da=pa.x,db=pb.x;
+    float sill=max(a.y,b.y),sa=a.y+da,sb=b.y+db;
+    float neck=min(sa,sb)-sill;
+    float dp=sa-sb;
+    if(neck<=.0012 || abs(dp)<.00001)return;
+    bool reverse=dp<0.;
+    uint donor=reverse?e.y:e.x;
+    float stock=reverse?db:da;
+    float capacity=reverse?a.w-da:b.w-db;
+    uint history=SnowAge[donor];
+    float settled=min(stock,f16tof32(history&65535u));
+    float dense=min(settled,f16tof32(history>>16));
+    // The overlap determines contact area; consolidate only loose material
+    // above the supported sill. Do not spend or rejuvenate the frozen bed.
+    float free=min(stock-max(.0012,settled),max(sa,sb)-sill-.0012);
+    float area=smoothstep(.0012,Step,neck);
+    float compression=saturate(dense/stock);
+    float drop=abs(dp);
+    float distance=length(a.xz-b.xz);
+    float critical=distance*lerp(.54,.79,compression);
+    float yieldHead=max(0.,drop-critical);
+    float creep=min(drop,critical)*saturate(neck/(2.*Step))*(1.-compression);
+    float q=min(min(free,capacity),area*(.24*yieldHead+.064*creep));
+    if(q<1e-7)return;
+    float change=reverse?-q:q;
+    Out[e.x]=float2(da-change,pa.y);
+    Out[e.y]=float2(db+change,pb.y);
+    // Only the fresh mobile fraction crosses. Neither settled nor dense
+    // inventory changes. The MPM remap sees these stocks in this same tick.
+    if(WetTrace14!=0)WetLedger14[k]=float2(change,neck);
+    if(TraceSlips){
+        float4 delta=float4(0.,0.,change,change)*(Step*Step);
+        SiteAudit[e.x]-=delta;SiteAudit[e.y]+=delta;
+    }
+}
+
+groupshared float4 budgetTerms[256];
+[numthreads(256,1,1)]
+void AdvanceAudit(uint i:SV_DispatchThreadID,uint lane:SV_GroupIndex,uint3 group:SV_GroupID){
+    i+=StartNode;
+    float4 terms=0;
+    if(i<Count){
+        float2 state=0;
+        uint history;
+        evolve(i,state,terms,history);
+        storeEvolved14(i,state,history);
+        if(AuditSites)SiteAudit[i]+=terms;
+    }
+    budgetTerms[lane]=terms;
+    GroupMemoryBarrierWithGroupSync();
+    [unroll]for(uint stride=128;stride>0;stride>>=1){
+        if(lane<stride)budgetTerms[lane]+=budgetTerms[lane+stride];
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if(lane==0){
+        uint row=StartNode/256+group.x;
+        GroupBudget[row]=PreviousBudget[row]+budgetTerms[0];
+    }
+}
+// The entire triangle and every allowed snow depth are inside this padded
+// prism at each of its three nodes. Keep a node if any point of the prism
+// could reach the frustum, either directly or along a directional shadow ray.
+// This mask never enters the stock or flux kernels.
+float4 ViewPlanes[6];
+float3 LightRay;
+int Limited;
+RWStructuredBuffer<uint> Selected;
+#include "ViewMask14.hlsl"
+groupshared uint Visibility14[256];
+uint SampleVisibility14(uint i){
+    if(i>=Count)return 0u;
+    float3 center=site(i).xyz+float3(0,.60,0);
+    float3 radius=float3(6*Step+.04,.66+10*Step,6*Step+.04);
+    float enter=0,leave=1e7;
+    [unroll]for(int k=0;k<6;k++){
+        float4 plane=ViewPlanes[k];
+        float margin=dot(plane.xyz,center)+plane.w+dot(abs(plane.xyz),radius);
+        float slope=dot(plane.xyz,LightRay);
+        if(slope>0)enter=max(enter,-margin/slope);
+        else if(slope<0)leave=min(leave,-margin/slope);
+        else if(margin<0)leave=-1;
+    }
+    // Bit 0 includes directional casters. Bit 1 is the direct eye prism.
+    return enter>leave?0u:(enter==0?3u:1u);
+}
+[numthreads(256,1,1)]
+void SelectView(uint i:SV_DispatchThreadID,uint lane:SV_GroupIndex){
+    // All threads, including padding, must reach the barrier. A single
+    // writer owns each word. No atomic updates or clear dispatch needed.
+    Visibility14[lane]=SampleVisibility14(i)<<((lane&15u)*2u);
+    GroupMemoryBarrierWithGroupSync();
+    if(lane>=16u)return;
+    uint word=((i-lane)>>4)+lane;
+    if((word<<4)>=(uint)Count)return;
+    uint mask=0u;
+    [unroll]for(uint j=0u;j<16u;j++)mask|=Visibility14[(lane<<4)+j];
+    Selected[word]=mask;
+}
+float current(int i){float2 v=Prev[i];return lerp(v.y,v.x,Blend);}
+uint ForceForm;
+[numthreads(256,1,1)]
+void Form(uint i:SV_DispatchThreadID){
+    if(i>=Count)return;
+    if(!ForceForm && Limited && ViewBits14(i)==0)return;
+    float depth=current(i);
+    // The dry vertex already contains the immutable substrate. The depth
+    // stored on the vertex also covers regions re-entering the frustum.
+    if(!ForceForm && depth==0 && Vertex.Load(i*32+28)==0)return;
+    uint addr=bedOffset14(i);
+    float4 p=site(i);
+    float edge=0;
+    float3 n=float3(0,1,0);
+    float cover=depth;
+    if(depth>0){
+        float bedY=p.y;
+        float surface=bedY+depth;
+        uint meta=bedFlags14(i);
+        int4 links=bedLinks14(i);
+        float4 height=surface;
+        float reachedSill=bedY;
+        [loop]for(uint k=0;k<4;k++){
+            int j=links[k];
+            if(j<0){
+                if((meta&(256u<<k))==0){
+                    edge=1;
+                    height=withNeighbour(height,k,bedY);
+                }
+                continue;
+            }
+            float otherY=site(j).y;
+            float otherTop=otherY+current(j);
+            if((meta&(4096u<<k))==0){
+                height=withNeighbour(height,k,otherTop);
+                continue;
+            }
+            float sill=max(bedY,otherY);
+            float lowTop=bedY>otherY?otherTop:surface;
+            // For a dry riser the two treads have independent normals. When
+            // the lower snow reaches the sill they reconstruct one surface.
+            float join=smoothstep(sill-.25*Step,sill,lowTop);
+            height=withNeighbour(height,k,lerp(surface,otherTop,join));
+            if(bedY>otherY)edge=max(edge,1-join);
+            else reachedSill=max(reachedSill,lerp(bedY,min(sill,surface),join));
+        }
+        float variation=relief14(p.xz);
+        float textureRelief=min(.003,depth*.10)*variation;
+        float visibleDepth=clamp(depth+textureRelief,0,p.w);
+        // A perimeter sample represents a finite supported footprint. Round
+        // only a sub-cell shoulder, bounded by stock and sample spacing, so a
+        // one-cell-wide ledge retains positive geometric thickness on its rim.
+        // Vary the exposed crest within the certified half-cell limit.
+        // The noise is in immutable bed space, so wind/camera motion
+        // cannot slide the contour, or open a submerged joint.
+        float shoulder=.85+.15*clamp(variation*1.9,-1.,1.);
+        float rounding=min(.5*visibleDepth,.5*Step)*edge*shoulder;
+        // A submerged stair corner must still clear the sill after rounding.
+        p.y=max(reachedSill,bedY+visibleDepth-rounding);
+        cover=depth;
+        n=normalize(float3(height.y-height.x,2*Step,height.w-height.z));
+    }
+    uint dest=i*32;
+    Vertex.Store3(dest,asuint(p.xyz));
+    Vertex.Store3(dest+12,asuint(n));
+    Vertex.Store2(dest+24,asuint(float2(edge,cover)));
+}
+// Compact chart for courtyard paving and low shelves. The high byte counts the
+// incident triangle thirds at this vertex. Even a one-triangle corner
+// exchanges the same volume with its neighbour in both directions.
+StructuredBuffer<uint3> CourtSites14;
+StructuredBuffer<int> CourtMap14;
+RWStructuredBuffer<float> CourtScratch14;
+uint CourtCount14,CourtWidth14,CourtLength14;
+float4 CourtOrigin14;
+float4 WallExtentA14,WallExtentB14;
+float extension14(uint bits){
+    uint kind=bits>>29;
+    if(kind==0u)return 0.;
+    return kind<=4u?WallExtentA14[(kind-1u)&3u]:WallExtentB14[(kind-5u)&3u];
+}
+float courtArea14(uint bits){
+    return float((bits>>24)&31u)+12.*extension14(bits)/CourtOrigin14.z;
+}
+float courtBed14(uint k){return (CourtSites14[k].y>>22)*.001;}
+int courtLink14(uint slot,uint side){
+    slot&=0x3fffffu;
+    int other=int(slot)+(side<2?1:int(CourtWidth14))*((side&1u)!=0?1:-1);
+    if(uint(other)>=CourtLength14)return -1;
+    if(side<2 && slot/CourtWidth14!=uint(other)/CourtWidth14)return -1;
+    return CourtMap14[other];
+}
+// A late branch / cornice impact can land after the normal face solve.
+// Four disjoint matchings move only the fresh part. The survey slot is
+// the unique owner at this height. Do not mix shelves, holes or wall
+// return channels. Both stock depths use the same physical cell area.
+uint ImpactSweep14;
+void relaxImpact14(uint k){
+    if(k>=CourtCount14)return;
+    uint3 s=CourtSites14[k];
+    if((s.y>>22)!=0u || s.x>>29)return;
+    uint slot=s.y&0x3fffffu;
+    uint axis=ImpactSweep14>>1;
+    uint coordinate=axis==0u ? slot%CourtWidth14 : slot/CourtWidth14;
+    if((coordinate&1u)!=(ImpactSweep14&1u))return;
+    int j=courtLink14(slot,axis*2u+1u);
+    if(j<0)return;
+    uint3 t=CourtSites14[j];
+    if((t.y>>22)!=0u || t.x>>29)return;
+    uint a=s.x&0xffffffu,b=t.x&0xffffffu;
+    float2 pa=Out[a],pb=Out[b];
+    float drop=pa.x-pb.x;
+    float dx=CourtOrigin14.z;
+    // Leave ordinary transport and small wind ripples to ResolveLimits.
+    float excess=abs(drop)-.72*dx;
+    if(excess<.36*dx)return;
+    uint donor=drop>0.?a:b;
+    float anchored=f16tof32(SnowAge[donor]&65535u);
+    float mobile=max(0.,max(pa.x,pb.x)-max(.002,anchored));
+    float room=max(0.,drop>0.?asfloat(t.z)-pb.x:asfloat(s.z)-pa.x);
+    float release=.47*excess*smoothstep(.36*dx,1.35*dx,excess);
+    float transfer=min(release,min(mobile,room));
+    if(transfer<1.e-7)return;
+    float q=drop>0.?transfer:-transfer;
+    Out[a]=float2(pa.x-q,pa.y);
+    Out[b]=float2(pb.x+q,pb.y);
+#ifdef JX_TRACE_IMPACT14
+    float4 delta=float4(0.,0.,q,q)*(dx*dx);
+    SiteAudit[a]-=delta;SiteAudit[b]+=delta;
+#endif
+}
+[numthreads(256,1,1)]
+void SettleImpacts14(uint k:SV_DispatchThreadID){relaxImpact14(k);}
+[numthreads(256,1,1)]
+void TraceImpacts14(uint k:SV_DispatchThreadID){relaxImpact14(k);}
+[numthreads(256,1,1)]
+void GatherCourt14(uint k:SV_DispatchThreadID){
+    if(k>=CourtCount14)return;
+    uint id=CourtSites14[k].x;
+    float d=Prev[id&0xffffffu].x;
+    // Redistribute the same incoming column over its measured footprint
+    // before levelling. Reciprocal flux below uses that same area.
+    if(id>>29)d*=float((id>>24)&31u)/courtArea14(id);
+    CourtScratch14[k]=d;
+}
+float courtRead14(uint k,bool first){
+    if(first)return CourtScratch14[k];
+    return asfloat(Vertex.Load(k*32));
+}
+float courtLevel14(uint k,bool first){
+    uint3 s=CourtSites14[k];
+    float d=courtRead14(k,first);
+    float area=courtArea14(s.x);
+    if(d<=.003 || area==0.)return d;
+    float change=0.;
+    [unroll]for(uint side=0;side<4;side++){
+        int j=courtLink14(s.y,side);
+        if(j<0)continue;
+        float z=courtRead14(j,first);
+        uint3 other=CourtSites14[j];
+        // No transport through a dry gap. Retain the adhered film. Bound
+        // both ends of each flux by the measured clearance before summing.
+        float a=courtBed14(k),b=courtBed14(j);
+        float neck=min(a+d,b+z)-max(a,b);
+        float dp=(b+z)-(a+d);
+        float free=min(max(0.,(dp>0.?z:d)-.003),max(0.,dp>0.?asfloat(s.z)-d:asfloat(other.z)-z));
+        float pressure=clamp(dp,-free,free);
+        float gain=.216*smoothstep(.003,.026,neck);
+        change+=gain*min(area,courtArea14(other.x))*pressure;
+    }
+    return d+change/area;
+}
+[numthreads(256,1,1)]
+void CourtAB14(uint k:SV_DispatchThreadID){
+    if(k<CourtCount14)Vertex.Store(k*32,asuint(courtLevel14(k,true)));
+}
+[numthreads(256,1,1)]
+void CourtBA14(uint k:SV_DispatchThreadID){
+    if(k<CourtCount14)CourtScratch14[k]=courtLevel14(k,false);
+}
+[numthreads(256,1,1)]
+void FormCourt14(uint k:SV_DispatchThreadID){
+    if(k>=CourtCount14)return;
+    uint3 s=CourtSites14[k];
+    uint slot=s.y&0x3fffffu;
+    uint x=slot%CourtWidth14,z=slot/CourtWidth14;
+    float2 pos=CourtOrigin14.xy+CourtOrigin14.z*float2(x,z);
+    float d=CourtScratch14[k];
+    float base=courtBed14(k);
+    float4 h=d+base;
+    // A structural cutout is a no-flow boundary. Do not bend the snow
+    // normal down to zero height through the wall or the stair support.
+    [unroll]for(uint side=0;side<4;side++){
+        int j=courtLink14(s.y,side);
+        if(j>=0){
+            float next=courtBed14(j),level=next+CourtScratch14[j];
+            float trust=abs(next-base)<.001?1.:smoothstep(.0,.015,min(base+d,level)-max(base,next));
+            h[side]=lerp(base+d,level,trust);
+        }
+    }
+    float3 n=normalize(float3(h.x-h.y,2.*CourtOrigin14.z,h.z-h.w));
+    // The vertical film and the ground share this height. Independent
+    // microdisplacement at the junction would reopen a sub-pixel slit.
+    float top=(s.x>>29)?d:clamp(d+min(.003,.1*d)*relief14(pos),0.,asfloat(s.z));
+    Vertex.Store3(k*32,asuint(float3(pos.x,base+top,pos.y)));
+    Vertex.Store3(k*32+12,asuint(n));
+    Vertex.Store2(k*32+24,asuint(float2(0.,d)));
+}
+// Integrate each measured half-cell footprint up to its actual wall.
+// At a wet sill both sides use the same midpoint. At a dry sill the
+// two returns stop independently rather than making a vertical curtain.
+struct CourtPatch14 { int4 ids; int2 rim; };
+StructuredBuffer<CourtPatch14> CourtFans14;
+uint CourtPatches14;
+void courtStore14(uint k,float3 p,float3 n,float depth){
+    Vertex.Store3(k*32,asuint(p));
+    Vertex.Store3(k*32+12,asuint(n));
+    Vertex.Store2(k*32+24,asuint(float2(0.,depth)));
+}
+struct WallSite14 {uint owner; float x,z,top,weight,width;};
+StructuredBuffer<WallSite14> WallSites14;
+uint WallCount14;
+[numthreads(64,1,1)]
+void SplitWall14(uint lane:SV_DispatchThreadID){
+    if(lane>=WallCount14)return;
+    WallSite14 p=WallSites14[lane];
+    float d=CourtScratch14[p.owner];
+    float slot=p.width;
+    // Cross section in m² per metre of rail. The film draws only on a
+    // supported side and never takes the last grains off the ground.
+    float height=max(0.,p.top-d);
+    float area=p.weight*min(.00076*height,.52*slot*max(0.,d-.0003))*smoothstep(.004,.036,height);
+    float floorDepth=d-area/slot;
+    float span=max(.00001,p.top-floorDepth);
+    float film=area/(span*max(.5,p.weight));
+    CourtScratch14[p.owner]=floorDepth;
+    float signX=sign(p.x);
+    float3 n=float3(signX,0.,0.);
+    // The linearly integrated column is exactly film*span. Bias with
+    // gravity near the upper edge where far fewer grains are pinned.
+    float offset=signX*.00042;
+    float3 v=float3(p.x+offset,min(floorDepth,p.top),p.z);
+    courtStore14(lane*2,v,n,1.58*film);
+    v.y=p.top;
+    courtStore14(lane*2+1,v,n,.42*film);
+}
+// The six segments have a projected area of .75*width*depth.
+// Move the contact inward by exactly that amount on straight sections.
+void courtRound14(int segment,uint endId,float3 p,float3 axis,float3 n,float depth,float base){
+    if(segment<0)return;
+    uint start=CourtCount14+4*CourtPatches14+14*uint(segment)+endId;
+    float height=max(0.,p.y-base);
+    float radius=min(CourtOrigin14.z*.34,.45*height);
+    [unroll]for(uint t=0;t<=6;t++){
+        float a=t*(3.14159265/6.);
+        float3 v=p+axis*(sin(a)*radius);
+        v.y=base+height*.5*(1.+cos(a));
+        float3 normal=t==0?n:normalize(axis*sin(a)+float3(0.,cos(a)*.70,0.));
+        courtStore14(start+t*2,v,normal,depth*(1.-.86*pow(t/6.,2.)));
+    }
+}
+[numthreads(128,1,1)]
+void CloseCourt14(uint k:SV_DispatchThreadID){
+    if(k>=CourtPatches14)return;
+    int4 q=CourtFans14[k].ids;
+    int2 rim=CourtFans14[k].rim;
+    uint which=uint(q.x)>>24;
+    q.x&=0xffffff;
+    float3 p=asfloat(Vertex.Load3(q.x*32));
+    float3 n=asfloat(Vertex.Load3(q.x*32+12));
+    float d=asfloat(Vertex.Load(q.x*32+28));
+    float base=courtBed14(q.x);
+    float2 next=which==0?float2(0,1):which==1?float2(1,0):which==2?float2(0,-1):float2(-1,0);
+    float2 prev=float2(next.y,-next.x);
+    float3 u=float3(next.x,0.,next.y)*(.5*CourtOrigin14.z);
+    float3 v=float3(prev.x,0.,prev.y)*(.5*CourtOrigin14.z);
+    float extend=extension14(CourtSites14[q.x].x);
+    if(q.y<0)u.x+=next.x*extend;
+    if(q.w<0)v.x+=prev.x*extend;
+    uint dest=CourtCount14+4*k;
+    courtStore14(dest,p,n,d);
+    float4 total=float4(n,p.y);
+    float path=d,weight=1.;
+    [unroll]for(int t=1;t<=3;t++){
+        int id=q[t];
+        float4 val=float4(n,p.y);
+        float depth=d;
+        bool linked=false;
+        if(id>=0){
+            float bottom=courtBed14(id);
+            float top=asfloat(Vertex.Load(id*32+4));
+            linked=abs(base-bottom)<.001 || min(p.y,top)>=max(base,bottom);
+            if(t==2 && q.y<0 && q.w<0)linked=false;
+            if(linked){
+                val=float4(asfloat(Vertex.Load3(id*32+12)),top);
+                depth=asfloat(Vertex.Load(id*32+28));
+                weight+=1.;total+=val;path+=depth;
+            }
+        }
+        if(t!=2){
+            float3 midPos=p+(t==1?u:v);
+            midPos.y=.5*(p.y+val.w);
+            // A strip spans an edge midpoint and a corner. Both streams
+            // must start on the retracted top. Leaving the midpoint lane
+            // unwritten makes triangles stretch to stale GPU memory.
+            int strip=t==1?rim.x:rim.y;
+            float3 mn=normalize(n+val.xyz);
+            if(strip>=0){
+                float3 axis=normalize(t==1?u:v);
+                midPos-=axis*(.75*min(CourtOrigin14.z*.34,.45*max(0.,midPos.y-base)));
+                courtRound14(strip,t==1?0u:1u,midPos,axis,mn,.5*(d+depth),base);
+            }
+            courtStore14(dest+t,midPos,mn,.5*(d+depth));
+        }
+    }
+    float3 center=p+u+v;
+    center.y=total.w/weight;
+    if(any(rim>=0)){
+        float3 axis=normalize((rim.x>=0?u:0.)+(rim.y>=0?v:0.));
+        center-=axis*(.75*min(CourtOrigin14.z*.34,.45*max(0.,center.y-base)));
+        courtRound14(rim.x,1u,center,axis,normalize(total.xyz),path/weight,base);
+        courtRound14(rim.y,0u,center,axis,normalize(total.xyz),path/weight,base);
+    }
+    courtStore14(dest+2,center,normalize(total.xyz),path/weight);
+}
+RWStructuredBuffer<float4> Audit;
+[numthreads(256,1,1)]
+void Inspect(uint i:SV_DispatchThreadID){
+    uint j=i*61;
+    if(j<Count)Audit[i]=float4(site(j).xyz,current(j));
+}
+
+// Every vertex of a rejected triangle stays below the minimum optical threshold
+// at both ends of this step. Interpolation cannot resurrect it within the step.
+RWByteAddressBuffer AllFaces;
+RWByteAddressBuffer DrawFaces;
+RWBuffer<uint> Args;
+uint FaceCount, PhotoMask, Wide;
+[numthreads(1,1,1)]
+void ResetDraw(uint i:SV_DispatchThreadID){
+    Args[0]=0;Args[1]=1;Args[2]=0;Args[3]=0;Args[4]=0;
+    Args[5]=0;Args[6]=1;Args[7]=FaceCount*3;Args[8]=0;Args[9]=0;
+}
+ByteAddressBuffer PhotoOwners;
+uint photoZones(uint id){return (PhotoOwners.Load((id>>2)*4)>>((id&3)*8))&255;}
+// Display connectivity for complete planar quads. Each half reads only its
+// mate's immutable outer corner. The optional history lives in its own unused
+// zone byte, so changing the camera or rebuilding a compact draw has no side effects.
+bool regularQuad(uint4 q){
+    float4 a=site(q.x),b=site(q.y),c=site(q.z),d=site(q.w);
+    float eps=max(.00002,Step*.001);
+    if(max(abs(a.x-b.x),abs(c.x-d.x))>eps || max(abs(a.z-c.z),abs(b.z-d.z))>eps
+       || abs((d.x-a.x)-Step)>eps || abs((d.z-a.z)-Step)>eps
+       || abs((a.y-b.y)+(d.y-c.y))>eps)return false;
+    int4 la=bedLinks14(q.x),lb=bedLinks14(q.y);
+    int4 lc=bedLinks14(q.z),ld=bedLinks14(q.w);
+    if(any(min(min(la,lb),min(lc,ld))<0))return false;
+    if(any(la.xz!=int2(q.z,q.y)) || any(lb.xw!=int2(q.w,q.x))
+       || any(lc.yz!=int2(q.x,q.w)) || any(ld.yw!=int2(q.y,q.z)))return false;
+    uint flags=bedFlags14(q.x)|bedFlags14(q.y)|bedFlags14(q.z)|bedFlags14(q.w);
+    return (flags&0xf000u)==0;
+}
+float4 displayTop(uint4 q,float4 stock){
+    float4 top;
+    float referenceY=site(q.x).y;
+    [unroll]for(uint k=0;k<4;k++){
+        float4 p=site(q[k]);
+        top[k]=(p.y-referenceY)+clamp(stock[k]+min(.003,.10*stock[k])*relief14(p.xz),0,p.w);
+    }
+    return top;
+}
+bool alongContour(float4 h){
+    // A resolved saddle has two independent upper lobes. Connecting the lower
+    // pair keeps those lobes apart instead of bridging them across the cell.
+    if(min(h.x,h.w)>max(h.y,h.z))return false;
+    if(min(h.y,h.z)>max(h.x,h.w))return true;
+    return abs(h.x-h.w)<abs(h.y-h.z);
+}
+uint3 contourTriangle(uint i,uint3 source,uint role,uint history){
+    if(history==3)return source;
+    bool first=role==1;
+    uint partner=first?AllFaces.Load((i+1)*12+8):(AllFaces.Load((i-1)*12)&0xffffffu);
+    uint4 q=first?uint4(source,partner):uint4(partner,source.y,source.x,source.z);
+    float2 sa=Prev[q.x],sb=Prev[q.y],sc=Prev[q.z],sd=Prev[q.w];
+    float4 now=float4(sa.x,sb.x,sc.x,sd.x),previous=float4(sa.y,sb.y,sc.y,sd.y);
+    if(max(max(max(now.x,now.y),max(now.z,now.w)),
+           max(max(previous.x,previous.y),max(previous.z,previous.w)))<SnowContactCullDepth)
+        return source;
+    // A fresh storm can repopulate immediately after Reset without a dry cull.
+    // Its prior endpoint is zero, so it may choose freely again.
+    if(all(previous==0))history=0;
+    uint selected=history;
+    if(history==0 && !regularQuad(q))selected=3;
+    else {
+        // Compare snow thickness: adding a planar ramp to the bed must not rotate
+        // an otherwise identical snow front. Only a proposed switch needs its exact top.
+        uint wanted=alongContour(now)?2u:1u;
+        if(history==0 || history==wanted)selected=wanted;
+        else {
+            // Two diagonals differ most at the shared centre, by half the
+            // checkerboard contrast. Bound both geometry and optical depth at
+            // the preceding simulation endpoint before changing connectivity.
+            float4 top=displayTop(q,previous);
+            float jump=max(abs((top.x-top.y)+(top.w-top.z)),
+                           abs((previous.x-previous.y)+(previous.w-previous.z)))*.5;
+            if(jump<=.00005)selected=wanted;
+        }
+    }
+    if(selected!=history)AllFaces.Store(i*12+4,source.y|(selected<<24));
+    if(selected!=2)return source;
+    return first?q.xyw:q.xwz;
+}
+// Keep neighbouring faces adjacent even when DX11 schedules warps
+// in a different order. One global reservation per 256 triangles.
+// Write thin faces from the front and thick faces from the end of one
+// buffer. Only the former need a transparent pass, even during interpolation.
+float FilmDepth;
+groupshared uint bits[16],starts[16],baseIndex[2];
+[numthreads(256,1,1)]
+void CullDry(uint i:SV_DispatchThreadID,uint lane:SV_GroupIndex){
+    if(lane<16)bits[lane]=0;
+    GroupMemoryBarrierWithGroupSync();
+    uint3 tri=0;bool keep=false;uint offset=0,bin=0;
+    if(i<FaceCount){
+        tri=AllFaces.Load3(i*12);uint role=(tri.x>>27)&3u;
+        uint zones=tri.y>>24;tri.y&=0xffffffu;uint mode=tri.z>>30;tri.z&=0xffffffu;
+        bool span=(tri.x&0x80000000u)!=0;
+        bool footprintCertified=(tri.x&0x01000000u)!=0;
+        bool nearBacking=(tri.x&0x02000000u)!=0;
+        bool sharedSkin=(tri.x&0x04000000u)!=0;
+        bool plinth=(tri.x&0x20000000u)!=0 || (Wide && (tri.x&0x40000000u)!=0);
+        tri.x&=0xffffffu;
+        if(role!=0){if(!Wide)tri=contourTriangle(i,tri,role,zones);zones=0;}
+        // Preserve the contour decision above. Avoid fetching remote
+        // stocks and support heights for a hidden or already replaced
+        // face. Every lane still participates in both compaction barriers.
+        bool candidate=!plinth;
+        if(Limited)candidate=candidate&&((ViewBits14(tri.x)&ViewBits14(tri.y)&ViewBits14(tri.z))!=0u);
+        [branch]if(candidate){
+            float2 a=Prev[tri.x],b=Prev[tri.y],c=Prev[tri.z];
+            float2 h=max(a,max(b,c));
+            bool replaced=(zones&PhotoMask)!=0;
+            if(mode==1)replaced=(zones&PhotoMask)==zones;
+            if(mode==2&&PhotoMask!=0)replaced=(photoZones(tri.x)&PhotoMask)!=0&&(photoZones(tri.y)&PhotoMask)!=0&&(photoZones(tri.z)&PhotoMask)!=0;
+            bool show=(nearBacking?replaced:(!replaced||footprintCertified)) && !(sharedSkin&&replaced);
+            keep=show && max(h.x,h.y)>=SnowContactCullDepth;
+            [branch]if(span && keep){
+                float3 floorY=float3(site(tri.x).y,site(tri.y).y,site(tri.z).y);
+                // This face list is reused throughout the interpolation interval.
+                // All three stocks must reach the sill at BOTH endpoints; otherwise
+                // a growing step would bridge early on the still-dry displayed frame.
+                float3 top=floorY+float3(min(a.x,a.y),min(b.x,b.y),min(c.x,c.y));
+                float sill=max(floorY.x,max(floorY.y,floorY.z));
+                // Optional whole-footprint proof may include relief up to 12 mm
+                // above the highest corner. Leave room for Form's half-cell lip.
+                float crest=footprintCertified?sill+.012+.5*Step+.0001:sill-.0001;
+                keep=keep&&min(top.x,min(top.y,top.z))>=crest;
+            }
+            float2 least=min(a,min(b,c));
+            bin=min(least.x,least.y)>FilmDepth?1u:0u;
+        }
+        if(keep)InterlockedOr(bits[bin*8+(lane>>5)],1u<<(lane&31));
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(lane<2){
+        uint size=0;
+        [unroll]for(uint k=0;k<8;k++){uint loc=lane*8+k;starts[loc]=size;size+=countbits(bits[loc]);}
+        if(size>0){
+            uint head;InterlockedAdd(Args[5*lane],3*size,head);
+            if(lane!=0){
+                head=3*(FaceCount-size)-head;
+                InterlockedMin(Args[7],head);
+            }
+            baseIndex[lane]=head;
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if(keep){
+        uint word=8*bin+(lane>>5),mask=(1u<<(lane&31))-1u;
+        offset=3*(starts[word]+countbits(bits[word]&mask));
+        DrawFaces.Store3(4*(baseIndex[bin]+offset),tri);
+    }
+}
